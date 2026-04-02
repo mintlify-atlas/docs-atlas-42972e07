@@ -1,0 +1,131 @@
+---
+title: 'Contributing and development'
+description: 'Repository layout, verification workflows, working agreements, and where to focus parity work next.'
+---
+
+This page covers everything you need to contribute to the Claw Code parity effort — from running the verification suites to understanding the highest-priority gaps.
+
+## Repository layout
+
+```text
+.
+├── rust/                   # Rust workspace and active CLI/runtime implementation
+│   ├── Cargo.toml          # Workspace root
+│   ├── Cargo.lock
+│   └── crates/
+│       ├── api/            # Anthropic API client + SSE streaming
+│       ├── commands/       # Shared slash-command registry
+│       ├── compat-harness/ # TS manifest extraction harness
+│       ├── runtime/        # Session, config, permissions, MCP, prompts
+│       ├── rusty-claude-cli/  # Main CLI binary (claw)
+│       └── tools/          # Built-in tool implementations
+├── src/                    # Python porting workspace
+│   ├── main.py             # CLI entry point
+│   ├── port_manifest.py
+│   ├── models.py
+│   ├── commands.py
+│   ├── tools.py
+│   ├── query_engine.py
+│   ├── parity_audit.py
+│   └── runtime.py
+├── tests/                  # Python test surfaces
+├── PARITY.md               # Full gap analysis
+├── CLAUDE.md               # Repository guidance for Claude Code
+└── .claude.json            # Shared defaults
+```
+
+## Rust verification workflow
+
+All Rust verification commands must be run from the `rust/` directory.
+
+<Steps>
+  <Step title="Format">
+    ```bash
+    cargo fmt
+    ```
+    Formats all Rust source files in the workspace. The CI pipeline treats formatting violations as errors.
+  </Step>
+
+  <Step title="Lint">
+    ```bash
+    cargo clippy --workspace --all-targets -- -D warnings
+    ```
+    Runs Clippy across all crates and all targets. The `-D warnings` flag promotes all warnings to errors — the workspace must be warning-free before a change is considered ready.
+  </Step>
+
+  <Step title="Test">
+    ```bash
+    cargo test --workspace
+    ```
+    Runs the full test suite across all crates in the workspace.
+  </Step>
+</Steps>
+
+<Warning>
+  All three commands must pass cleanly before a branch is considered done. Merging with open Clippy warnings or failing tests is not acceptable.
+</Warning>
+
+## Python verification workflow
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Run from the repository root. Test files live under `tests/`. When behavior in `src/` changes, update the corresponding test surfaces in `tests/` in the same commit.
+
+## Working agreement
+
+These conventions are defined in `CLAUDE.md` and apply to all contributors:
+
+- **Prefer small, reviewable changes.** Avoid large monolithic commits that touch many unrelated areas.
+- **Keep `src/` and `tests/` in sync.** Any behavioral change in the Python workspace must be accompanied by a test update.
+- **Shared defaults in `.claude.json`.** Machine-local overrides go in `.claude/settings.local.json` only — never commit local overrides.
+- **Do not overwrite `CLAUDE.md` automatically.** Update it intentionally when repo workflows genuinely change.
+
+## Configuration files
+
+| File | Purpose |
+|---|---|
+| `.claude.json` | Shared defaults for all contributors and Claude Code sessions |
+| `.claude/settings.local.json` | Machine-local overrides — gitignored, never committed |
+| `CLAUDE.md` | Repository guidance injected into Claude Code's system prompt |
+| `PARITY.md` | Full gap analysis between Rust and TypeScript implementations |
+
+## Highest-priority parity gaps
+
+Work on these areas in order. See [Rust vs TypeScript parity analysis](/parity/rust-vs-typescript) for the full evidence and file-level references.
+
+<CardGroup cols={2}>
+  <Card title="1. Hook execution" icon="webhook" href="/parity/rust-vs-typescript">
+    Hook config is loaded but the PreToolUse/PostToolUse pipeline is not executed. This affects permissions, tool interception, and continuation behavior across the entire system.
+  </Card>
+  <Card title="2. Plugin system" icon="plug" href="/parity/rust-vs-typescript">
+    The entire install/load/manage surface is absent. Requires dedicated design work, not a small patch.
+  </Card>
+  <Card title="3. CLI breadth" icon="terminal" href="/parity/rust-vs-typescript">
+    Missing agents, plugins, MCP management, auto-mode command families, and all remote transport layers (SSE, WebSocket, Hybrid).
+  </Card>
+  <Card title="4. Tool surface" icon="hammer" href="/parity/rust-vs-typescript">
+    MVP registry exists but AskUserQuestion, MCP resource tools, plan/worktree tools, task management, and schedule/cron tools are absent.
+  </Card>
+  <Card title="5. Assistant orchestration" icon="sitemap" href="/parity/rust-vs-typescript">
+    Core loop exists. Missing: StreamingToolExecutor with sibling cancellation, fallback discard, and hook participation.
+  </Card>
+</CardGroup>
+
+## The OmX workflow
+
+The initial Python workspace was built using [oh-my-codex (OmX)](https://github.com/Yeachan-Heo/oh-my-codex) by [@bellman_ych](https://x.com/bellman_ych), layered on top of OpenAI Codex. The same workflow is available to contributors working on larger refactors:
+
+- **`$team` mode** — use for coordinated parallel review and architectural feedback across multiple workstreams
+- **`$ralph` mode** — use for persistent execution, verification loops, and architect-level completion discipline
+
+The full session from initial harness study to a working Python tree with tests was driven entirely through OmX orchestration. Screenshots of the workflow are in `assets/omx/`.
+
+## Community
+
+The [instructkr Discord](https://instruct.kr/) is the home community for this project. Join to discuss harness engineering, LLMs, agent workflows, and the Claw Code parity effort.
+
+<Note>
+  This repository is not affiliated with, endorsed by, or maintained by Anthropic.
+</Note>

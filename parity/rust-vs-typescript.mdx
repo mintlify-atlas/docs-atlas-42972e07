@@ -1,0 +1,262 @@
+---
+title: 'Rust vs TypeScript parity analysis'
+description: 'Section-by-section comparison of the Rust port against the upstream TypeScript harness, with file-level evidence and a recommended priority order.'
+---
+
+This page is a direct, read-only gap analysis between:
+
+- **Upstream TypeScript** — `src/` of the original Claude Code harness
+- **Rust port** — `rust/crates/` in this repository
+
+No upstream source was copied into this repo. All evidence below is based on file path and line-number observations only.
+
+<Warning>
+  This analysis was produced on 2026-04-01. It reflects the state of the branch after the four critical bug fixes were applied. It is not a live diff.
+</Warning>
+
+---
+
+## 1. Tools
+
+### What the TypeScript implementation has
+
+The TS harness has a large per-tool module surface under `src/tools/`, with each tool isolated into its own directory containing validation, security, and UI behavior:
+
+- `src/tools/AgentTool/AgentTool.tsx`
+- `src/tools/AskUserQuestionTool/AskUserQuestionTool.tsx`
+- `src/tools/ListMcpResourcesTool/ListMcpResourcesTool.ts`
+- `src/tools/ReadMcpResourceTool/ReadMcpResourceTool.ts`
+- `src/tools/EnterPlanModeTool/EnterPlanModeTool.ts`
+- `src/tools/ExitPlanModeTool/ExitPlanModeV2Tool.ts`
+- `src/tools/EnterWorktreeTool/EnterWorktreeTool.ts`
+- `src/tools/ExitWorktreeTool/ExitWorktreeTool.ts`
+- `src/tools/RemoteTriggerTool/RemoteTriggerTool.ts`
+- `src/tools/ScheduleCronTool/*`
+- `src/tools/TaskCreateTool/*`, `TaskGetTool/*`, `TaskListTool/*`, `TaskOutputTool/*`
+
+### What the Rust port has
+
+A single MVP registry in `rust/crates/tools/src/lib.rs:53-371`. Tools implemented:
+
+`bash`, `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search`, `WebFetch`, `WebSearch`, `TodoWrite`, `Skill`, `Agent`, `ToolSearch`, `NotebookEdit`, `Sleep`, `SendUserMessage`, `Config`, `StructuredOutput`, `REPL`, `PowerShell`
+
+### What is missing
+
+- No Rust equivalents for `AskUserQuestion`, MCP resource listing/reading tools, plan/worktree entry/exit tools, task management tools (`TaskCreate`, `TaskGet`, `TaskList`, `TaskOutput`), `RemoteTrigger`, synthetic output, or schedule/cron tools.
+- Tool decomposition is much coarser: TS isolates per-tool behavior; Rust centralizes almost everything in one file (`rust/crates/tools/src/lib.rs`).
+- **Impact:** lower-fidelity tool prompting, weaker per-tool behavior specialization, and fewer native tool choices exposed to the model.
+
+---
+
+## 2. Hooks
+
+### What the TypeScript implementation has
+
+A full permission and tool-hook system with `PermissionRequest`, `PreToolUse`, `PostToolUse`, and failure/cancellation handling:
+
+- `src/hooks/toolPermission/PermissionContext.ts:25,222`
+- `src/hooks/toolPermission/handlers/coordinatorHandler.ts:32-38`
+- `src/hooks/toolPermission/handlers/interactiveHandler.ts:412-429`
+- `src/services/tools/toolHooks.ts:39,435`
+- `src/services/tools/toolExecution.ts:800,1074,1483`
+- `src/commands/hooks/index.ts:5-8`
+
+### What the Rust port has
+
+Hook data is loaded and merged from config, and is visible in session reports:
+
+- `rust/crates/runtime/src/config.rs:786-797,829-838`
+- `rust/crates/rusty-claude-cli/src/main.rs:1665-1669`
+
+User-configured hooks are also acknowledged in the system prompt:
+
+- `rust/crates/runtime/src/prompt.rs:452-459`
+
+### What is missing
+
+- **No hook execution pipeline.** `rust/crates/runtime/src/conversation.rs:151-208` goes directly from `assistant tool_use` → permission check → tool execute → `tool_result`, with no `PreToolUse`/`PostToolUse` processing in between.
+- No Rust counterparts to `toolHooks.ts` or `PermissionContext.ts` that execute hook callbacks and alter or block tool behavior.
+- **Result:** Rust supports hook configuration visibility but not hook behavior parity.
+
+---
+
+## 3. Plugins
+
+### What the TypeScript implementation has
+
+Built-in and bundled plugin registration plus full CLI and service support:
+
+- `src/plugins/builtinPlugins.ts:7-17,149-150`
+- `src/plugins/bundled/index.ts:7-22`
+- `src/cli/handlers/plugins.ts:51,101,157,668`
+- `src/services/plugins/pluginOperations.ts:16,54,306,435,713`
+- `src/services/plugins/pluginCliCommands.ts:7,36`
+
+Supported operations: `validate`, `list`, `install`, `uninstall`, `enable`, `disable`, `update`.
+
+### What the Rust port has
+
+The Rust crate layout is: `api`, `commands`, `compat-harness`, `runtime`, `rusty-claude-cli`, `tools`.
+
+No dedicated plugin crate or module was found under `rust/crates/`.
+
+### What is missing
+
+- Plugin loading, install, update, and validation are entirely absent.
+- No `claude plugin ...` CLI surface.
+- No plugin runtime refresh or reconciliation layer.
+
+<Warning>
+  This is one of the largest parity gaps. Closing it will likely require dedicated design work rather than a small patch.
+</Warning>
+
+---
+
+## 4. Skills
+
+### What the TypeScript implementation has
+
+A bundled skills registry and loader integration, plus a `skills` command:
+
+- `src/commands/skills/index.ts:6`
+- `src/skills/bundledSkills.ts:44,99,107,114`
+- `src/skills/loadSkillsDir.ts:65`
+- `src/skills/mcpSkillBuilders.ts:4-21,40`
+
+### What the Rust port has
+
+A `Skill` tool that loads local `SKILL.md` files directly:
+
+- `rust/crates/tools/src/lib.rs:1244-1255`
+- `rust/crates/tools/src/lib.rs:1288-1323`
+
+`CLAUDE.md` / instruction discovery also exists in runtime prompt loading:
+
+- `rust/crates/runtime/src/prompt.rs:203-208`
+
+### What is missing
+
+- No `/skills` slash command in `rust/crates/commands/src/lib.rs:41-166`.
+- No bundled-skill registry equivalent to TS `bundledSkills.ts` / `loadSkillsDir.ts` / `mcpSkillBuilders.ts`.
+- Current Rust skill support is closer to direct file loading than full upstream skill discovery, registration, and command integration.
+
+---
+
+## 5. CLI breadth
+
+### What the TypeScript implementation has
+
+A broad CLI handler and transport surface:
+
+- `src/cli/handlers/agents.ts:2-32`
+- `src/cli/handlers/auth.ts`
+- `src/cli/handlers/autoMode.ts:24,35,73`
+- `src/cli/handlers/plugins.ts:2-3,101,157,668`
+- `src/cli/remoteIO.ts:25-35,118-127`
+- `src/cli/transports/SSETransport.ts`
+- `src/cli/transports/WebSocketTransport.ts`
+- `src/cli/transports/HybridTransport.ts`
+- `src/cli/transports/SerialBatchEventUploader.ts`
+- `src/cli/transports/WorkerStateUploader.ts`
+
+### What the Rust port has
+
+**Top-level subcommands** (`rust/crates/rusty-claude-cli/src/args.rs:29-39` and `rust/crates/rusty-claude-cli/src/main.rs:67-90,242-261`):
+
+`DumpManifests`, `BootstrapPlan`, `Login`, `Logout`, `Prompt`
+
+**Slash commands** — 15 total (`rust/crates/commands/src/lib.rs:41-166,389`):
+
+`/help`, `/status`, `/cost`, `/compact`, `/clear`, `/model`, `/permissions`, `/config`, `/memory`, `/diff`, `/export`, `/session`, `/version`
+
+### What is missing
+
+- Missing CLI subcommand families: agents, plugins, MCP management, auto-mode tooling.
+- Missing remote/transport stack: no SSE, WebSocket, or Hybrid transport layer equivalents.
+- Slash command breadth is much narrower than the TS `src/commands/` inventory.
+
+---
+
+## 6. Assistant orchestration
+
+### What the TypeScript implementation has
+
+Rich tool orchestration and streaming execution with concurrency, cancellation, and fallback logic:
+
+- `src/services/tools/StreamingToolExecutor.ts:35-214`
+- `src/services/tools/toolExecution.ts:455-569,800-918,1483`
+- `src/services/tools/toolOrchestration.ts:134-167`
+- `src/assistant/sessionHistory.ts`
+
+### What the Rust port has
+
+- A straightforward agentic loop: `rust/crates/runtime/src/conversation.rs:130-214`
+- Streaming API adaptation: `rust/crates/rusty-claude-cli/src/main.rs:1998-2058`
+- Tool-use block assembly and non-stream fallback: `rust/crates/rusty-claude-cli/src/main.rs:2211-2256`
+
+### What is missing
+
+- No TS-style `StreamingToolExecutor` with sibling cancellation or fallback-discard semantics.
+- No integrated `PreToolUse`/`PostToolUse` hook participation in assistant execution.
+- No comparable orchestration layer for richer tool event semantics.
+
+<Note>
+  The two previously broken parity items in prompt mode — tool enablement (`main.rs:75-82`) and streamed `{}` tool-input prefix behavior (`main.rs:2211-2256`) — are both fixed on this branch.
+</Note>
+
+---
+
+## 7. Services
+
+### What the TypeScript implementation has
+
+A very broad service layer:
+
+- API: `src/services/api/client.ts`, `src/services/api/claude.ts`, `src/services/api/withRetry.ts`
+- OAuth: `src/services/oauth/client.ts`, `src/services/oauth/index.ts`
+- MCP: `src/services/mcp/*`
+- Plugins: `src/services/plugins/*`
+- LSP: `src/services/lsp/*`
+- Compact / session memory: `src/services/compact/*`, `src/services/SessionMemory/*`
+- Prompt suggestion: `src/services/PromptSuggestion/*`
+- Analytics: `src/services/analytics/*`
+- Team memory sync: `src/services/teamMemorySync/*`
+
+### What the Rust port has
+
+Core service equivalents:
+
+- API client + SSE: `rust/crates/api/src/client.rs`, `rust/crates/api/src/sse.rs`, `rust/crates/api/src/types.rs`
+- OAuth: `rust/crates/runtime/src/oauth.rs`
+- MCP config/bootstrap primitives: `rust/crates/runtime/src/mcp.rs`, `rust/crates/runtime/src/mcp_client.rs`, `rust/crates/runtime/src/mcp_stdio.rs`, `rust/crates/runtime/src/config.rs`
+- Prompt/context loading: `rust/crates/runtime/src/prompt.rs`
+- Session compaction + usage tracking: `rust/crates/runtime/src/compact.rs`, `rust/crates/runtime/src/usage.rs`
+
+### What is missing
+
+- Analytics, plugin services, prompt suggestion, team memory sync, richer LSP service management, notifier/tips ecosystem, and much of the surrounding product/service scaffolding.
+- The Rust port is closer to a **runtime/API core** than a full parity implementation of the TS service layer.
+
+---
+
+## Recommended priority order
+
+Based on the gap analysis above, the recommended order for future work is:
+
+<Steps>
+  <Step title="Finish build/test/manual verification">
+    Verify that all four critical bug patches pass `cargo fmt`, `cargo clippy`, and `cargo test --workspace` from the `rust/` directory before merging.
+  </Step>
+  <Step title="Implement hook execution">
+    Hook config already exists. The missing piece is a `PreToolUse`/`PostToolUse` execution pipeline in `rust/crates/runtime/src/conversation.rs`. This affects permissions, tool interception, and continuation behavior across the entire system.
+  </Step>
+  <Step title="Decide plugin scope">
+    The entire plugin install/load/manage surface is absent. If plugins are in scope for parity, this requires dedicated design work — not a small patch.
+  </Step>
+  <Step title="Expand CLI and tool surface deliberately">
+    Add missing CLI subcommand families and tool types as a coordinated effort rather than one-off commands, so that shared orchestration support grows alongside the surface area.
+  </Step>
+  <Step title="Improve assistant orchestration">
+    Once hooks are in place, implement the richer streaming/execution behaviors from `StreamingToolExecutor.ts` including sibling cancellation and fallback discard.
+  </Step>
+</Steps>

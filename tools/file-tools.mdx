@@ -1,0 +1,312 @@
+---
+title: 'File tools'
+description: 'Read, write, edit, and search files in the workspace using Claw Code built-in file tools.'
+---
+
+File tools give the model direct access to the workspace filesystem. All read operations require `read-only` permission. Write and edit operations require `workspace-write` or higher.
+
+<CardGroup cols={2}>
+  <Card title="read_file" icon="file-lines" href="#read_file">
+    Read the contents of any text file.
+  </Card>
+  <Card title="write_file" icon="file-pen" href="#write_file">
+    Create or overwrite a file with new content.
+  </Card>
+  <Card title="edit_file" icon="file-code" href="#edit_file">
+    Replace a specific string within an existing file.
+  </Card>
+  <Card title="glob_search" icon="folder-open" href="#glob_search">
+    Find files by glob pattern.
+  </Card>
+  <Card title="grep_search" icon="magnifying-glass" href="#grep_search">
+    Search file contents with a regex pattern.
+  </Card>
+</CardGroup>
+
+---
+
+## read_file
+
+Read a text file from the workspace. Supports paginated access via `offset` and `limit` for large files.
+
+**Required permission:** `read-only`
+
+### Parameters
+
+<ParamField body="path" type="string" required>
+  Absolute or workspace-relative path to the file.
+</ParamField>
+
+<ParamField body="offset" type="integer">
+  Line number (0-indexed) to start reading from. Defaults to the beginning of the file.
+</ParamField>
+
+<ParamField body="limit" type="integer">
+  Maximum number of lines to return. Omit to read to the end of the file.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "read_file",
+  "input": {
+    "path": "src/main.rs",
+    "offset": 0,
+    "limit": 100
+  }
+}
+```
+
+```json Tool result
+{
+  "path": "src/main.rs",
+  "content": "fn main() {\n    println!(\"Hello, world!\");\n}\n",
+  "lines": 3
+}
+```
+
+</CodeGroup>
+
+<Tip>
+Use `offset` and `limit` together to read large files in chunks without loading the entire file into the context window.
+</Tip>
+
+---
+
+## write_file
+
+Write a text file in the workspace. Creates the file if it does not exist; overwrites it if it does.
+
+**Required permission:** `workspace-write`
+
+### Parameters
+
+<ParamField body="path" type="string" required>
+  Absolute or workspace-relative path where the file will be written.
+</ParamField>
+
+<ParamField body="content" type="string" required>
+  Full text content to write to the file.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "write_file",
+  "input": {
+    "path": "src/config.toml",
+    "content": "[server]\nport = 8080\nhost = \"0.0.0.0\"\n"
+  }
+}
+```
+
+```json Tool result
+{
+  "path": "src/config.toml",
+  "bytes_written": 42
+}
+```
+
+</CodeGroup>
+
+<Warning>
+`write_file` replaces the entire file. To make targeted changes to an existing file, use `edit_file` instead.
+</Warning>
+
+---
+
+## edit_file
+
+Replace text in a workspace file. Finds the first occurrence of `old_string` and replaces it with `new_string`. Set `replace_all` to `true` to replace every occurrence.
+
+**Required permission:** `workspace-write`
+
+### Parameters
+
+<ParamField body="path" type="string" required>
+  Absolute or workspace-relative path to the file to edit.
+</ParamField>
+
+<ParamField body="old_string" type="string" required>
+  The exact text to search for and replace. Must match character-for-character, including whitespace and indentation.
+</ParamField>
+
+<ParamField body="new_string" type="string" required>
+  The replacement text.
+</ParamField>
+
+<ParamField body="replace_all" type="boolean">
+  When `true`, replaces every occurrence of `old_string` in the file. Defaults to `false`.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "edit_file",
+  "input": {
+    "path": "src/lib.rs",
+    "old_string": "fn greet() {\n    println!(\"Hello\");\n}",
+    "new_string": "fn greet(name: &str) {\n    println!(\"Hello, {}!\", name);\n}",
+    "replace_all": false
+  }
+}
+```
+
+```json Tool result
+{
+  "path": "src/lib.rs",
+  "replacements": 1
+}
+```
+
+</CodeGroup>
+
+<Note>
+`edit_file` performs an exact string match. Include enough surrounding context in `old_string` to uniquely identify the location you want to change.
+</Note>
+
+---
+
+## glob_search
+
+Find files by glob pattern. Returns a list of matching file paths sorted by modification time.
+
+**Required permission:** `read-only`
+
+### Parameters
+
+<ParamField body="pattern" type="string" required>
+  Glob pattern to match against file paths. For example, `**/*.rs` or `src/**/*.ts`.
+</ParamField>
+
+<ParamField body="path" type="string">
+  Directory to search within. Defaults to the current working directory.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "glob_search",
+  "input": {
+    "pattern": "**/*.rs",
+    "path": "src"
+  }
+}
+```
+
+```json Tool result
+[
+  "src/main.rs",
+  "src/lib.rs",
+  "src/config.rs"
+]
+```
+
+</CodeGroup>
+
+---
+
+## grep_search
+
+Search file contents with a regex pattern. Returns matching file paths and line numbers. Supports context lines, case-insensitive matching, and file type filtering.
+
+**Required permission:** `read-only`
+
+### Parameters
+
+<ParamField body="pattern" type="string" required>
+  Regular expression to search for. Supports full regex syntax.
+</ParamField>
+
+<ParamField body="path" type="string">
+  Directory to search within. Defaults to the current working directory.
+</ParamField>
+
+<ParamField body="glob" type="string">
+  Glob pattern to filter which files are searched. For example, `*.rs`.
+</ParamField>
+
+<ParamField body="output_mode" type="string">
+  Controls the format of results returned.
+</ParamField>
+
+<ParamField body="-B" type="integer">
+  Number of lines of context to include before each match.
+</ParamField>
+
+<ParamField body="-A" type="integer">
+  Number of lines of context to include after each match.
+</ParamField>
+
+<ParamField body="-C" type="integer">
+  Number of lines of context to include before and after each match.
+</ParamField>
+
+<ParamField body="context" type="integer">
+  Alias for `-C`.
+</ParamField>
+
+<ParamField body="-n" type="boolean">
+  Include line numbers in output.
+</ParamField>
+
+<ParamField body="-i" type="boolean">
+  Case-insensitive matching.
+</ParamField>
+
+<ParamField body="type" type="string">
+  Filter by file type (e.g., `rust`, `typescript`).
+</ParamField>
+
+<ParamField body="head_limit" type="integer">
+  Maximum number of matches to return.
+</ParamField>
+
+<ParamField body="offset" type="integer">
+  Number of matches to skip before returning results.
+</ParamField>
+
+<ParamField body="multiline" type="boolean">
+  Enable multiline matching mode.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "grep_search",
+  "input": {
+    "pattern": "fn execute_tool",
+    "path": "rust/crates/tools/src",
+    "glob": "*.rs",
+    "-n": true,
+    "-C": 2
+  }
+}
+```
+
+```json Tool result
+[
+  {
+    "path": "rust/crates/tools/src/lib.rs",
+    "line": 570,
+    "content": "pub fn execute_tool(name: &str, input: &Value) -> Result<String, String> {"
+  }
+]
+```
+
+</CodeGroup>

@@ -1,0 +1,308 @@
+---
+title: 'MCP servers'
+description: 'Extend the Claw Code tool surface by connecting Model Context Protocol servers.'
+---
+
+MCP (Model Context Protocol) servers extend the set of tools available to the model at runtime. Each server exposes one or more tools; Claw Code prefixes their names with `mcp__{server_name}__` to avoid collisions with built-in tools.
+
+## How MCP servers work
+
+When the runtime starts, it reads all `mcpServers` entries from the merged config, launches or connects to each server, and registers the tools it exposes. The model can then call those tools just like any built-in tool.
+
+Server names are normalised before being used as tool prefixes: any character that is not `a–z`, `A–Z`, `0–9`, `_`, or `-` is replaced with `_`.
+
+```
+mcp__{normalised_server_name}__{normalised_tool_name}
+```
+
+## Adding MCP servers
+
+Define servers under the `mcpServers` key in any `.claw.json`. Each entry is a named `McpServerConfig` object:
+
+```json
+{
+  "mcpServers": {
+    "my-server": { }
+  }
+}
+```
+
+Servers defined in a project-scope file (`.claw.json` in the working directory) are scoped to that project. Servers defined in the user config (`~/.claw/settings.json`) are available in every project.
+
+The runtime tracks the originating scope (`User`, `Project`, or `Local`) for each server via the `ScopedMcpServerConfig` wrapper.
+
+## Transport types
+
+Claw Code supports six transport variants. Choose the one that matches how the MCP server is delivered.
+
+<AccordionGroup>
+  <Accordion title="stdio — subprocess over stdin/stdout">
+    The most common transport. Claw Code spawns a child process and communicates over its standard I/O streams.
+
+    **Config fields (`McpStdioServerConfig`):**
+
+    <ParamField path="type" type="string" required>
+      Must be `"stdio"`.
+    </ParamField>
+
+    <ParamField path="command" type="string" required>
+      The executable to run (e.g. `"npx"`, `"python"`, `"/usr/local/bin/my-server"`).
+    </ParamField>
+
+    <ParamField path="args" type="array of strings">
+      Arguments passed to the command.
+    </ParamField>
+
+    <ParamField path="env" type="object">
+      Extra environment variables injected into the child process. Keys and values are both strings.
+    </ParamField>
+
+    <ParamField path="toolCallTimeoutMs" type="number">
+      Milliseconds to wait for a tool response before timing out. Defaults to `60000` (60 s).
+    </ParamField>
+
+    ```json
+    {
+      "mcpServers": {
+        "filesystem": {
+          "type":    "stdio",
+          "command": "npx",
+          "args":    ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"],
+          "env":     { "NODE_ENV": "production" },
+          "toolCallTimeoutMs": 30000
+        }
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="sse — Server-Sent Events (HTTP)">
+    Connects to a remote MCP server using Server-Sent Events over HTTP.
+
+    **Config fields (`McpRemoteServerConfig`):**
+
+    <ParamField path="type" type="string" required>
+      Must be `"sse"`.
+    </ParamField>
+
+    <ParamField path="url" type="string" required>
+      The SSE endpoint URL.
+    </ParamField>
+
+    <ParamField path="headers" type="object">
+      Additional HTTP headers sent with every request.
+    </ParamField>
+
+    <ParamField path="headersHelper" type="string">
+      A shell command that emits headers as `KEY=VALUE` lines. Useful for dynamically generating auth tokens.
+    </ParamField>
+
+    <ParamField path="oauth" type="McpOAuthConfig">
+      OAuth config for authenticated SSE servers. See [McpOAuthConfig](#mcpoauthconfig) below.
+    </ParamField>
+
+    ```json
+    {
+      "mcpServers": {
+        "remote-tools": {
+          "type":    "sse",
+          "url":     "https://mcp.example.com/sse",
+          "headers": { "X-Api-Key": "secret" }
+        }
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="http — Streamable HTTP">
+    Connects to a remote MCP server using the streamable HTTP transport. Uses the same `McpRemoteServerConfig` fields as `sse`.
+
+    ```json
+    {
+      "mcpServers": {
+        "remote-tools": {
+          "type":  "http",
+          "url":   "https://mcp.example.com/mcp",
+          "oauth": {
+            "clientId": "my-client"
+          }
+        }
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="ws — WebSocket">
+    Connects over a persistent WebSocket connection.
+
+    **Config fields (`McpWebSocketServerConfig`):**
+
+    <ParamField path="type" type="string" required>
+      Must be `"ws"`.
+    </ParamField>
+
+    <ParamField path="url" type="string" required>
+      The WebSocket endpoint URL (`ws://` or `wss://`).
+    </ParamField>
+
+    <ParamField path="headers" type="object">
+      Additional headers sent during the WebSocket handshake.
+    </ParamField>
+
+    <ParamField path="headersHelper" type="string">
+      Shell command that emits headers as `KEY=VALUE` lines.
+    </ParamField>
+
+    ```json
+    {
+      "mcpServers": {
+        "ws-server": {
+          "type": "ws",
+          "url":  "wss://mcp.example.com/ws"
+        }
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="sdk — SDK-managed server">
+    A server managed internally by the Claw Code SDK. Identified by name only.
+
+    **Config fields (`McpSdkServerConfig`):**
+
+    <ParamField path="type" type="string" required>
+      Must be `"sdk"`.
+    </ParamField>
+
+    <ParamField path="name" type="string" required>
+      The registered SDK server name.
+    </ParamField>
+
+    ```json
+    {
+      "mcpServers": {
+        "builtin": {
+          "type": "sdk",
+          "name": "internal-toolset"
+        }
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="claudeai-proxy — managed proxy">
+    A server accessed through the Claw Code managed proxy infrastructure. Identified by URL and proxy ID.
+
+    **Config fields (`McpManagedProxyServerConfig`):**
+
+    <ParamField path="type" type="string" required>
+      Must be `"claudeai-proxy"`.
+    </ParamField>
+
+    <ParamField path="url" type="string" required>
+      The proxy endpoint URL.
+    </ParamField>
+
+    <ParamField path="id" type="string" required>
+      The proxy session or server ID.
+    </ParamField>
+
+    ```json
+    {
+      "mcpServers": {
+        "proxy-server": {
+          "type": "claudeai-proxy",
+          "url":  "https://ccr.example.com/v2/session_ingress/shttp/mcp/",
+          "id":   "session-abc123"
+        }
+      }
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## McpOAuthConfig
+
+Remote servers (`sse` and `http` transports) can require OAuth authentication. Configure it with the `oauth` field inside the server entry:
+
+<ParamField path="clientId" type="string">
+  The OAuth client ID to use when authenticating with the MCP server's authorization server.
+</ParamField>
+
+<ParamField path="callbackPort" type="number">
+  Port for the local loopback callback server used during the OAuth flow.
+</ParamField>
+
+<ParamField path="authServerMetadataUrl" type="string">
+  URL of the OAuth authorization server metadata document (RFC 8414). When provided, `authorize_url` and `token_url` are discovered automatically.
+</ParamField>
+
+<ParamField path="xaa" type="boolean">
+  Enables an extended authentication assertion flow when set to `true`.
+</ParamField>
+
+```json
+{
+  "mcpServers": {
+    "authenticated-server": {
+      "type":  "sse",
+      "url":   "https://mcp.example.com/sse",
+      "oauth": {
+        "clientId":             "mcp-client-id",
+        "callbackPort":         8888,
+        "authServerMetadataUrl":"https://auth.example.com/.well-known/oauth-authorization-server"
+      }
+    }
+  }
+}
+```
+
+## Inspecting loaded MCP config
+
+Use the `/config mcp` slash command inside the REPL to see all loaded MCP servers, their transport type, and the scope they came from:
+
+```
+/config mcp
+```
+
+## MCP server lifecycle
+
+<Steps>
+  <Step title="Discovery">
+    On startup, `ConfigLoader.load()` reads all config files and calls `merge_mcp_servers`, which collects `mcpServers` entries from every file, tagging each with its `ConfigSource` scope. A later entry with the same name overwrites an earlier one.
+  </Step>
+  <Step title="Bootstrap">
+    For each server in `McpConfigCollection`, the runtime builds a `McpClientBootstrap` that contains the normalised name, tool prefix, connection signature, and transport descriptor.
+  </Step>
+  <Step title="Connection">
+    The runtime connects to each server using the appropriate transport (spawning a subprocess for `stdio`, opening an HTTP or WebSocket connection for remote types).
+  </Step>
+  <Step title="Tool registration">
+    Tools advertised by the server are registered with the `mcp__{name}__` prefix and become available to the model for the duration of the session.
+  </Step>
+  <Step title="Shutdown">
+    When the session ends, all MCP server connections are closed and subprocesses are terminated.
+  </Step>
+</Steps>
+
+## Full example
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "type":    "stdio",
+      "command": "npx",
+      "args":    ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+    },
+    "search": {
+      "type":  "sse",
+      "url":   "https://search-mcp.example.com/sse",
+      "oauth": {
+        "clientId": "search-client",
+        "callbackPort": 9000
+      }
+    }
+  }
+}
+```

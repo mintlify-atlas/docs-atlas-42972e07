@@ -1,0 +1,162 @@
+---
+title: 'Session management'
+description: 'Understand how Claw Code persists conversations, how to resume previous sessions, compact history, and export transcripts.'
+---
+
+Claw Code persists every conversation to disk as a session file. Sessions can be resumed, forked, compacted, and exported.
+
+## How sessions work
+
+Every conversation is represented by a `Session` struct that contains:
+
+| Field | Description |
+|---|---|
+| `session_id` | Unique identifier generated at session creation |
+| `version` | Schema version for forward compatibility |
+| `created_at_ms` | Unix timestamp (ms) when the session was created |
+| `updated_at_ms` | Unix timestamp (ms) of the last modification |
+| `messages` | Full ordered list of conversation messages |
+| `compaction` | Metadata about any compaction that has occurred |
+| `fork` | Parent session ID and branch name if this session was forked |
+
+Each message contains a role (`system`, `user`, `assistant`, or `tool`), a list of content blocks (text, tool-use calls, or tool results), and optional token usage data.
+
+### Session files
+
+Sessions are written to disk at a configured persistence path. The runtime rotates session files when they exceed **256 KB**, keeping up to **3 rotated files** alongside the current file. This prevents any single session file from growing unboundedly for long-running sessions.
+
+## Finding session IDs
+
+The REPL's tab completion surfaces recent session IDs wherever a session ID is expected (for example, after `/session switch`). You can also see the current session's ID at any time with:
+
+```
+/status
+```
+
+To list all saved sessions:
+
+```
+/session list
+```
+
+## Resuming a session
+
+There are two ways to return to a previous session.
+
+### Via slash command
+
+Use `/session switch` from within an active REPL session:
+
+```
+/session switch <session-id>
+```
+
+Or load a session directly from its file path with `/resume`:
+
+```
+/resume .claw/sessions/<session-id>.jsonl
+```
+
+### Via CLI flag
+
+Pass `--resume` on the command line to start the REPL already loaded into a specific session file:
+
+```bash
+claw --resume .claw/sessions/<session-id>.jsonl
+```
+
+<Note>
+  After resuming a session, commands that would change session identity (such as `/model` and `/permissions`) are disabled. The model and permission mode are locked to the values in use when the session was created.
+</Note>
+
+## Forking a session
+
+Fork the current session to create an independent copy that diverges from a shared history:
+
+```
+/session fork
+/session fork my-experiment
+```
+
+The forked session records its `parent_session_id` and optional `branch_name`, making it easy to trace lineage. The original session is not modified.
+
+## Session compaction
+
+Over the course of a long session, the conversation history grows and consumes more input tokens with each request. **Compaction** summarises the older portion of the conversation and replaces it with a single summary message, reducing token usage while preserving the essential context.
+
+### How compaction works
+
+<Steps>
+  <Step title="Estimate token usage">
+    Claw estimates the total tokens in the current session. If the compactable portion (everything older than the preserved recent messages) exceeds the configured threshold, compaction is suggested.
+  </Step>
+  <Step title="Generate a summary">
+    The model receives the older messages and produces a structured summary. Analysis blocks are stripped from the summary before it is stored.
+  </Step>
+  <Step title="Replace history">
+    The summary is injected as a continuation preamble at the top of the conversation. The 4 most recent messages are preserved verbatim. Older messages are removed.
+  </Step>
+  <Step title="Record compaction metadata">
+    The session records the compaction count and how many messages were removed, visible via `/status`.
+  </Step>
+</Steps>
+
+### CompactionConfig defaults
+
+| Setting | Default | Description |
+|---|---|---|
+| `preserve_recent_messages` | `4` | Number of most-recent messages to keep verbatim |
+| `max_estimated_tokens` | `10,000` | Token threshold above which compaction is triggered |
+
+### Triggering compaction manually
+
+Run `/compact` at any time from the REPL:
+
+```
+/compact
+```
+
+<Tip>
+  Run `/cost` before and after `/compact` to confirm that input token usage has decreased.
+</Tip>
+
+### Automatic compaction
+
+The runtime monitors token usage and can trigger compaction automatically when the session crosses the `max_estimated_tokens` threshold. The continuation message instructs the model to resume directly without acknowledging the compaction or asking clarifying questions.
+
+## Exporting conversations
+
+Export the full conversation transcript to a file with `/export`:
+
+```
+/export
+/export my-session.json
+/export /tmp/debug-session.json
+```
+
+If no path is provided, Claw writes to a default file in the current directory. The exported file contains the complete message history including tool calls and results.
+
+<Note>
+  Exporting captures the conversation as it exists at the time of the command. It does not automatically update if you continue the session after exporting.
+</Note>
+
+## Cost tracking across sessions
+
+Every message stores token usage metadata. The `/cost` command aggregates this across all messages in the current session to produce a running total. When you resume a session, historical usage is included in the cost display so you have a complete picture of what the session has consumed.
+
+```
+/cost
+```
+
+When compaction removes messages, the removed messages' token counts are no longer reflected in the live history, but the compaction metadata records that compaction occurred. Use `/status` to see the compaction count.
+
+## Summary
+
+<CardGroup cols={2}>
+  <Card title="Interactive REPL" icon="terminal" href="/usage/interactive-repl">
+    Learn how to start and use the REPL, including keybindings and the agentic loop.
+  </Card>
+  <Card title="Slash commands" icon="slash" href="/usage/slash-commands">
+    Full reference for all slash commands, including session and compaction commands.
+  </Card>
+</CardGroup>

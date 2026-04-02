@@ -1,0 +1,193 @@
+---
+title: 'Configuration overview'
+description: 'How Claw Code loads, merges, and applies settings from the config file hierarchy.'
+---
+
+Claw Code assembles its runtime configuration by merging JSON files from three distinct scopes. Understanding the hierarchy helps you decide where to place each setting.
+
+## Config file hierarchy
+
+The `ConfigLoader` discovers files in this fixed order. Later files override earlier ones for scalar values; MCP server entries are merged by name with the last definition winning.
+
+| Scope   | Path (legacy / canonical)                                          | Committed to VCS |
+| ------- | ------------------------------------------------------------------ | ---------------- |
+| User    | `~/.claw.json` or `~/.claw/settings.json`                         | No               |
+| Project | `.claw.json` or `.claw/settings.json` (in the working directory)  | Yes              |
+| Local   | `.claw/settings.local.json` (in the working directory)            | No               |
+
+<Note>
+`claw init` automatically adds `.claw/settings.local.json` and `.claw/sessions/` to your `.gitignore` so machine-local overrides are never accidentally committed.
+</Note>
+
+### The three config scopes
+
+<CardGroup cols={3}>
+  <Card title="User" icon="user" href="/configuration/overview">
+    Applies to every project on the machine. Store your default model, OAuth config, and personal tool preferences here.
+  </Card>
+  <Card title="Project" icon="folder" href="/configuration/overview">
+    Shared with the team via version control. Defines project-wide defaults, MCP servers, hooks, and permission rules.
+  </Card>
+  <Card title="Local" icon="laptop" href="/configuration/overview">
+    Machine-local overrides that are never committed. Use this for secrets, personal API keys, or workspace-specific tweaks.
+  </Card>
+</CardGroup>
+
+## Schema name
+
+The settings schema is identified by the constant:
+
+```rust
+pub const CLAW_SETTINGS_SCHEMA_NAME: &str = "SettingsSchema";
+```
+
+## Key config sections
+
+A `.claw.json` file is a JSON object. The top-level keys map directly to the sections below.
+
+<AccordionGroup>
+  <Accordion title="model">
+    Sets the default model name or alias. Overridden at runtime by the `--model` CLI flag or the `/model` slash command.
+
+    ```json
+    {
+      "model": "claude-opus-4-6"
+    }
+    ```
+
+    Short aliases (`opus`, `sonnet`, `haiku`) resolve to the latest versioned model IDs at startup.
+  </Accordion>
+
+  <Accordion title="permissionMode / permissions.defaultMode">
+    Controls the active permission mode. Accepts `read-only`, `workspace-write`, or `danger-full-access`.
+
+    ```json
+    {
+      "permissionMode": "workspace-write"
+    }
+    ```
+
+    The legacy `permissions.defaultMode` key is also recognised for backward compatibility.
+  </Accordion>
+
+  <Accordion title="permissions (allow / deny / ask)">
+    Fine-grained per-tool or per-pattern rules evaluated before the active mode.
+
+    ```json
+    {
+      "permissions": {
+        "defaultMode": "workspace-write",
+        "allow": ["Bash(git *)"],
+        "deny":  ["Bash(rm -rf *)"],
+        "ask":   ["WriteFile(/etc/*)"]
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="hooks">
+    Shell commands to run before or after every tool invocation.
+
+    ```json
+    {
+      "hooks": {
+        "PreToolUse":        ["echo 'about to run a tool'"],
+        "PostToolUse":       ["./scripts/post-tool.sh"],
+        "PostToolUseFailure":["./scripts/on-failure.sh"]
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="mcpServers">
+    A map of named MCP server definitions. Each entry is loaded with its originating scope so the runtime can track which config file contributed it.
+
+    ```json
+    {
+      "mcpServers": {
+        "my-server": {
+          "type": "stdio",
+          "command": "npx",
+          "args": ["-y", "@my-org/my-mcp-server"]
+        }
+      }
+    }
+    ```
+
+    See [MCP servers](/configuration/mcp-servers) for all transport types.
+  </Accordion>
+
+  <Accordion title="plugins">
+    Controls the plugin subsystem (planned feature).
+
+    ```json
+    {
+      "plugins": {
+        "enabled":             { "my-plugin": true },
+        "externalDirectories": ["/home/user/.claw/plugins"],
+        "installRoot":         "/home/user/.claw/plugins",
+        "registryPath":        "/home/user/.claw/registry.json",
+        "bundledRoot":         "/usr/local/lib/claw/plugins"
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="oauth">
+    Configures the OAuth provider used by `claw login`.
+
+    ```json
+    {
+      "oauth": {
+        "clientId":          "your-client-id",
+        "authorizeUrl":      "https://auth.example.com/oauth/authorize",
+        "tokenUrl":          "https://auth.example.com/oauth/token",
+        "callbackPort":      7777,
+        "manualRedirectUrl": "https://example.com/callback",
+        "scopes":            ["read", "write"]
+      }
+    }
+    ```
+
+    See [Authentication](/configuration/authentication) for details.
+  </Accordion>
+</AccordionGroup>
+
+## RuntimeFeatureConfig fields
+
+When the runtime loads config, all merged values are stored in a `RuntimeFeatureConfig` struct:
+
+| Field              | Type                          | Description                                       |
+| ------------------ | ----------------------------- | ------------------------------------------------- |
+| `hooks`            | `RuntimeHookConfig`           | Pre/post tool-use shell commands                  |
+| `plugins`          | `RuntimePluginConfig`         | Plugin enable/disable map and directories         |
+| `mcp`              | `McpConfigCollection`         | Named MCP server map (scoped by config source)    |
+| `oauth`            | `Option<OAuthConfig>`         | OAuth provider settings                           |
+| `model`            | `Option<String>`              | Default model name                                |
+| `permission_mode`  | `Option<ResolvedPermissionMode>` | Effective permission mode from config file      |
+| `permission_rules` | `RuntimePermissionRuleConfig` | Allow, deny, and ask rule lists                   |
+| `sandbox`          | `SandboxConfig`               | Filesystem isolation options                      |
+
+## Viewing current config
+
+Use the `/config` slash command inside the REPL to inspect the loaded configuration:
+
+```
+/config          # show the full merged config
+/config env      # show environment variables recognised by Claw Code
+/config hooks    # show loaded hook commands
+/config model    # show the active model
+/config mcp      # show loaded MCP servers
+```
+
+## Environment variables
+
+| Variable              | Purpose                                                             |
+| --------------------- | ------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`   | API key for direct Anthropic access. Takes priority over OAuth.    |
+| `ANTHROPIC_BASE_URL`  | Override the Anthropic API base URL (for proxies or custom hosts). |
+| `CLAW_CONFIG_HOME`    | Override the default config home directory (`~/.claw`).            |
+
+<Tip>
+Set `ANTHROPIC_BASE_URL` to point Claw Code at a self-hosted proxy or an alternate Anthropic-compatible endpoint without touching any config file.
+</Tip>

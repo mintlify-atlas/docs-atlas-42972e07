@@ -1,0 +1,159 @@
+---
+title: 'Python workspace'
+description: 'The src/ Python workspace for analyzing and mirroring the upstream TypeScript harness structure.'
+---
+
+The `src/` directory contains a **Python-first workspace** for analyzing and mirroring the architectural patterns of the upstream TypeScript Claude Code harness. It is separate from the active Rust implementation in `rust/`.
+
+## What it is
+
+The Python workspace was built as a clean-room analysis and porting layer. It captures the subsystem names, command inventories, tool inventories, and runtime graph structure of the upstream harness without copying any proprietary source. It is not yet a full runtime-equivalent replacement for the original TypeScript system.
+
+## How it was built
+
+The workspace was orchestrated end-to-end using [oh-my-codex (OmX)](https://github.com/Yeachan-Heo/oh-my-codex) by [@bellman_ych](https://x.com/bellman_ych), a workflow layer built on top of OpenAI Codex:
+
+- **`$team` mode** — coordinated parallel code review and architectural feedback
+- **`$ralph` mode** — persistent execution, verification, and completion discipline
+
+## CLI entry point
+
+All commands are available through the `src.main` module:
+
+```bash
+python3 -m src.main <command>
+```
+
+## Available commands
+
+<AccordionGroup>
+  <Accordion title="Workspace inspection commands" icon="magnifying-glass">
+
+| Command | Description |
+|---|---|
+| `summary` | Render a Markdown summary of the Python porting workspace |
+| `manifest` | Print the current Python workspace manifest |
+| `parity-audit` | Compare the Python workspace against the local ignored TypeScript archive when available |
+| `setup-report` | Render the startup/prefetch setup report |
+| `command-graph` | Show command graph segmentation |
+| `tool-pool` | Show the assembled tool pool with default settings |
+| `bootstrap-graph` | Show the mirrored bootstrap/runtime graph stages |
+| `subsystems [--limit N]` | List the current Python modules in the workspace |
+
+  </Accordion>
+
+  <Accordion title="Inventory listing commands" icon="list">
+
+| Command | Description |
+|---|---|
+| `commands [--limit N] [--query Q] [--no-plugin-commands] [--no-skill-commands]` | List mirrored command entries from the archived snapshot |
+| `tools [--limit N] [--query Q] [--simple-mode] [--no-mcp] [--deny-tool T] [--deny-prefix P]` | List mirrored tool entries from the archived snapshot |
+| `route <prompt> [--limit N]` | Route a prompt across mirrored command/tool inventories |
+| `show-command <name>` | Show one mirrored command entry by exact name |
+| `show-tool <name>` | Show one mirrored tool entry by exact name |
+
+  </Accordion>
+
+  <Accordion title="Session and runtime commands" icon="play">
+
+| Command | Description |
+|---|---|
+| `bootstrap <prompt> [--limit N]` | Build a runtime-style session report from the mirrored inventories |
+| `turn-loop <prompt> [--limit N] [--max-turns N] [--structured-output]` | Run a small stateful turn loop for the mirrored runtime |
+| `flush-transcript <prompt>` | Persist and flush a temporary session transcript |
+| `load-session <session_id>` | Load a previously persisted session |
+
+  </Accordion>
+
+  <Accordion title="Remote and transport mode commands" icon="network">
+
+| Command | Description |
+|---|---|
+| `remote-mode <target>` | Simulate remote-control runtime branching |
+| `ssh-mode <target>` | Simulate SSH runtime branching |
+| `teleport-mode <target>` | Simulate teleport runtime branching |
+| `direct-connect-mode <target>` | Simulate direct-connect runtime branching |
+| `deep-link-mode <target>` | Simulate deep-link runtime branching |
+
+  </Accordion>
+
+  <Accordion title="Execution shim commands" icon="bolt">
+
+| Command | Description |
+|---|---|
+| `exec-command <name> <prompt>` | Execute a mirrored command shim by exact name |
+| `exec-tool <name> <payload>` | Execute a mirrored tool shim by exact name |
+
+  </Accordion>
+</AccordionGroup>
+
+## Key modules
+
+<CardGroup cols={2}>
+  <Card title="port_manifest.py" icon="map" href="/parity/overview">
+    Summarizes the current Python workspace structure and produces the manifest used by most other commands.
+  </Card>
+  <Card title="models.py" icon="database" href="/parity/overview">
+    Dataclasses for subsystems, modules, and backlog state. The shared type layer across the workspace.
+  </Card>
+  <Card title="commands.py" icon="terminal" href="/parity/overview">
+    Python-side command port metadata mirroring the upstream command inventory.
+  </Card>
+  <Card title="tools.py" icon="hammer" href="/parity/rust-vs-typescript">
+    Python-side tool port metadata mirroring the upstream tool catalog.
+  </Card>
+  <Card title="query_engine.py" icon="search" href="/parity/overview">
+    Renders a Python porting summary from the active workspace; backs `summary` and `route` commands.
+  </Card>
+  <Card title="parity_audit.py" icon="chart-bar" href="/parity/rust-vs-typescript">
+    Compares the Python workspace against the local ignored TypeScript archive when available.
+  </Card>
+  <Card title="runtime.py" icon="cpu" href="/parity/overview">
+    `PortRuntime` — backs `bootstrap`, `turn-loop`, and `route` commands with a stateful mirrored runtime.
+  </Card>
+</CardGroup>
+
+## Common workflows
+
+### Render the porting summary
+
+```bash
+python3 -m src.main summary
+```
+
+### Print the workspace manifest
+
+```bash
+python3 -m src.main manifest
+```
+
+### List subsystems
+
+```bash
+python3 -m src.main subsystems --limit 16
+```
+
+### Inspect command and tool inventories
+
+```bash
+python3 -m src.main commands --limit 10
+python3 -m src.main tools --limit 10
+```
+
+### Run the parity audit
+
+```bash
+python3 -m src.main parity-audit
+```
+
+<Note>
+  The parity audit requires the local ignored TypeScript archive to be present on the machine. It will report what it can based on whatever is available.
+</Note>
+
+## Running verification
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+All test files live under `tests/`. The `src/` and `tests/` surfaces should be kept in sync — when behavior changes in `src/`, the corresponding test surface in `tests/` should be updated at the same time.

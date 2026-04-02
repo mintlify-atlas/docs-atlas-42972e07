@@ -1,0 +1,115 @@
+---
+title: 'Interactive REPL'
+description: 'Use the Claw Code interactive REPL for conversational, agentic development sessions.'
+---
+
+Start a persistent conversation with Claude directly from your terminal. The REPL maintains session state, renders Markdown, tracks costs, and supports tab completion throughout.
+
+## Starting the REPL
+
+Run `claw` with no arguments to enter interactive mode:
+
+```bash
+./target/release/claw
+```
+
+The REPL loads your project's `CLAUDE.md` memory file, resolves your configured model, and presents a prompt ready for input.
+
+<Tip>
+  Build the release binary first with `cargo build --release` from the `rust/` directory.
+</Tip>
+
+## Tab completion
+
+The REPL provides tab completion for:
+
+- **Slash commands** — all `/` commands, expanded by prefix
+- **Model aliases** — `opus`, `sonnet`, `haiku` (and their full model IDs)
+- **Permission modes** — `read-only`, `workspace-write`, `danger-full-access`
+- **Recent session IDs** — for use with `/session switch <id>`
+
+Press `Tab` after a partial input to see completions. Press `Tab` again to cycle through options.
+
+## Multi-line input
+
+To enter a prompt that spans multiple lines, use a backslash continuation at the end of each line:
+
+```
+> Refactor this function to \
+  use an iterator instead \
+  of a for loop
+```
+
+Alternatively, paste multi-line text directly — the REPL reads until you submit with `Enter` on a blank continuation.
+
+## How conversations work
+
+Each prompt triggers the **agentic loop**:
+
+<Steps>
+  <Step title="Send your message">
+    Your input is appended to the conversation history and sent to the Claude API with streaming enabled.
+  </Step>
+  <Step title="Model responds and calls tools">
+    Claude streams its response. If the model decides to call a tool (Bash, ReadFile, WebFetch, etc.), the call is displayed inline as it arrives.
+  </Step>
+  <Step title="Tools execute">
+    Built-in tools run locally. Results are fed back into the conversation as tool-result blocks.
+  </Step>
+  <Step title="Model reviews and iterates">
+    Claude sees the tool output and may call additional tools, reason further, or produce a final response. This loop repeats until the model stops requesting tools.
+  </Step>
+  <Step title="Cost is displayed">
+    After each full response, the REPL prints cumulative token usage and estimated cost for the session.
+  </Step>
+</Steps>
+
+## Project memory (CLAUDE.md)
+
+When the REPL starts, it searches for `CLAUDE.md` files in the current directory and its parents. These files are injected into the system prompt so Claude has context about your project conventions, commands, and working agreements.
+
+Use `/memory` to inspect which memory files are currently loaded and their contents.
+
+Use `/init` to generate a starter `CLAUDE.md` for the current repository.
+
+<Note>
+  CLAUDE.md files are loaded once at session start. To pick up changes, start a new session or use `/clear`.
+</Note>
+
+## Extended thinking
+
+When using a model that supports extended thinking (such as `claude-opus-4-6`), Claw displays thinking blocks as they stream in. Thinking blocks show the model's internal reasoning before it produces its final response.
+
+Thinking blocks are rendered in a visually distinct style and do not count toward your output token cost in the same way as regular text.
+
+## Cost display
+
+After every model response, the REPL prints a summary line showing:
+
+- Input tokens used this turn
+- Output tokens used this turn
+- Cumulative session total
+- Estimated USD cost
+
+Use `/cost` at any time to see the full cost breakdown for the current session without sending a new prompt.
+
+## Keybindings
+
+The REPL uses [rustyline](https://github.com/kkawakam/rustyline), which provides standard readline-compatible keybindings:
+
+| Keybinding | Action |
+|---|---|
+| `Ctrl+A` | Move cursor to beginning of line |
+| `Ctrl+E` | Move cursor to end of line |
+| `Ctrl+K` | Delete from cursor to end of line |
+| `Ctrl+U` | Delete from cursor to beginning of line |
+| `Ctrl+W` | Delete previous word |
+| `Ctrl+L` | Clear the terminal screen |
+| `Ctrl+R` | Reverse search through input history |
+| `Up` / `Down` | Navigate input history |
+| `Tab` | Trigger completion |
+| `Ctrl+D` | Exit the REPL (EOF) |
+
+## Exiting
+
+Exit the REPL with `Ctrl+D` (EOF signal) or by typing `/clear` to end the current session. `/clear` prompts for confirmation before discarding conversation history.

@@ -1,0 +1,148 @@
+---
+title: 'Web tools'
+description: 'Fetch web pages and search the internet with Claw Code built-in web tools.'
+---
+
+Web tools let the model retrieve current information from the internet. Both tools require `read-only` permission and do not modify any local files.
+
+<CardGroup cols={2}>
+  <Card title="WebFetch" icon="link" href="#webfetch">
+    Fetch a URL and answer a prompt about its content.
+  </Card>
+  <Card title="WebSearch" icon="magnifying-glass" href="#websearch">
+    Search the web and return cited results.
+  </Card>
+</CardGroup>
+
+---
+
+## WebFetch
+
+Fetch a URL, convert it into readable text, and answer a prompt about it. Claw fetches the URL, normalizes the response body (converting HTML to plain text), and returns a summary focused on the provided prompt.
+
+**Required permission:** `read-only`
+
+### Parameters
+
+<ParamField body="url" type="string" required>
+  The URL to fetch. Must be a valid URI. HTTP URLs are automatically upgraded to HTTPS unless the host is `localhost` or `127.0.0.1`.
+</ParamField>
+
+<ParamField body="prompt" type="string" required>
+  A question or instruction that guides how the fetched content is summarized. For example: `"What are the installation steps?"` or `"List all API endpoints mentioned."`.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "WebFetch",
+  "input": {
+    "url": "https://doc.rust-lang.org/book/ch01-01-installation.html",
+    "prompt": "What are the steps to install Rust on Linux?"
+  }
+}
+```
+
+```json Tool result
+{
+  "url": "https://doc.rust-lang.org/book/ch01-01-installation.html",
+  "code": 200,
+  "codeText": "OK",
+  "bytes": 18432,
+  "durationMs": 843,
+  "result": "To install Rust on Linux, run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
+}
+```
+
+</CodeGroup>
+
+### Content processing
+
+The tool applies the following processing pipeline to fetched content:
+
+<Steps>
+  <Step title="Fetch">
+    Makes an HTTP GET request with a 20-second timeout and up to 10 redirects.
+  </Step>
+  <Step title="Normalize">
+    Converts HTML responses to plain text. Non-HTML content types are returned as-is.
+  </Step>
+  <Step title="Summarize">
+    Produces a response focused on the provided `prompt`, reducing the amount of content sent back into the conversation context.
+  </Step>
+</Steps>
+
+<Note>
+`WebFetch` upgrades `http://` URLs to `https://` automatically for all hosts except `localhost`, `127.0.0.1`, and `::1`.
+</Note>
+
+---
+
+## WebSearch
+
+Search the web for current information and return cited results. Queries DuckDuckGo by default and returns up to eight deduplicated results. You can restrict or block results by domain.
+
+**Required permission:** `read-only`
+
+### Parameters
+
+<ParamField body="query" type="string" required>
+  The search query. Must be at least 2 characters long.
+</ParamField>
+
+<ParamField body="allowed_domains" type="string[]">
+  If provided, only results from these domains are included in the output. For example, `["docs.rust-lang.org", "crates.io"]`.
+</ParamField>
+
+<ParamField body="blocked_domains" type="string[]">
+  Results from these domains are excluded from the output.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "WebSearch",
+  "input": {
+    "query": "rust tokio async runtime tutorial 2025",
+    "allowed_domains": ["tokio.rs", "docs.rs"]
+  }
+}
+```
+
+```json Tool result
+{
+  "query": "rust tokio async runtime tutorial 2025",
+  "durationSeconds": 1.24,
+  "results": [
+    "Search results for \"rust tokio async runtime tutorial 2025\". Include a Sources section in the final answer.\n- [Tokio Tutorial](https://tokio.rs/tokio/tutorial)\n- [tokio - docs.rs](https://docs.rs/tokio/latest/tokio/)",
+    {
+      "tool_use_id": "web_search_1",
+      "content": [
+        { "title": "Tokio Tutorial", "url": "https://tokio.rs/tokio/tutorial" },
+        { "title": "tokio - docs.rs", "url": "https://docs.rs/tokio/latest/tokio/" }
+      ]
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+### Result format
+
+The tool returns two result items:
+
+1. A commentary string with a human-readable summary of the results and an instruction to include a sources section in the final answer.
+2. A search result object containing the raw list of `{ title, url }` hits.
+
+Results are deduplicated and capped at eight entries. When no results are found, the commentary string indicates that no results matched the query.
+
+<Tip>
+Set `CLAWD_WEB_SEARCH_BASE_URL` in your environment to override the default DuckDuckGo endpoint with a custom search backend.
+</Tip>

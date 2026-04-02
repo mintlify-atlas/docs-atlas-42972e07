@@ -1,0 +1,96 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "Claw Code",
+  "projectDescription": "A high-performance Rust (and Python) rewrite of the Claude Code agent harness, providing an interactive REPL and one-shot prompt CLI with a built-in tool system, MCP support, and session management.",
+  "theme": "aspen",
+  "primaryColor": "#04cc04",
+  "lightColor": "#25cf20",
+  "darkColor": "#94e993",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/overview",
+              "configuration/authentication",
+              "configuration/permission-modes",
+              "configuration/mcp-servers"
+            ]
+          },
+          {
+            "group": "Using Claw",
+            "pages": [
+              "usage/interactive-repl",
+              "usage/one-shot-prompt",
+              "usage/slash-commands",
+              "usage/session-management"
+            ]
+          },
+          {
+            "group": "Tools",
+            "pages": [
+              "tools/overview",
+              "tools/file-tools",
+              "tools/shell-tools",
+              "tools/web-tools",
+              "tools/agent-tools"
+            ]
+          },
+          {
+            "group": "Parity & Development",
+            "pages": [
+              "parity/overview",
+              "parity/rust-vs-typescript",
+              "parity/python-workspace",
+              "parity/contributing"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Interactive REPL with rustyline tab completion",
+    "One-shot non-interactive prompt mode",
+    "Built-in tool system: bash, file read/write/edit, glob, grep, web search/fetch, sub-agent, todo, notebook",
+    "Anthropic API client with SSE streaming",
+    "OAuth login/logout flow",
+    "MCP (Model Context Protocol) server lifecycle management",
+    "Hierarchical config file loading (.claude.json)",
+    "Permission system (read-only, workspace-write, danger-full-access)",
+    "Session persistence and resume",
+    "Extended thinking (thinking blocks)",
+    "Cost tracking and usage display",
+    "Git integration (/diff slash command)",
+    "Slash commands: /status, /compact, /clear, /model, /permissions, /config, /memory, /diff, /export, /session",
+    "Model aliases (opus, sonnet, haiku)",
+    "Python parity workspace for gap analysis against upstream TypeScript"
+  ],
+  "publicApiSurface": [
+    "claw [OPTIONS] [COMMAND]",
+    "claw prompt <text>",
+    "claw login",
+    "claw logout",
+    "claw init",
+    "claw doctor",
+    "claw self-update",
+    "--model MODEL",
+    "--permission-mode read-only|workspace-write|danger-full-access",
+    "--dangerously-skip-permissions",
+    "--allowedTools TOOLS",
+    "--output-format text|json|ndjson",
+    "/help, /status, /cost, /compact, /clear, /model, /permissions, /config, /memory, /diff, /export, /session, /version",
+    "python3 -m src.main summary|manifest|parity-audit|commands|tools|subsystems|..."
+  ]
+}

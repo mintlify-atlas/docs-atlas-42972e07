@@ -1,0 +1,106 @@
+---
+title: 'Parity overview'
+description: 'What the Rust port covers today, what critical bugs have been fixed, and where the remaining gaps are.'
+---
+
+The **parity** effort tracks how closely the Rust implementation of Claw Code matches the upstream TypeScript (TS) harness. The goal is a feature-complete, memory-safe Rust binary that behaves identically to the TS reference implementation.
+
+## What "parity" means
+
+The Rust port (`rust/`) is a ground-up rewrite of the TypeScript `claude-code` harness. Parity means the Rust binary exposes the same tools, hooks, plugin surface, CLI subcommands, and runtime behaviors as the TS source — not just a subset of them.
+
+Until full parity is reached, the two implementations diverge. This section of the docs tracks the gaps, the fixes already shipped, and the recommended order of remaining work.
+
+## Current status
+
+<Info>
+  Analysis date: 2026-04-01. Scope: upstream TS `src/` vs Rust `rust/crates/`.
+</Info>
+
+The Rust port has a **solid core** that covers day-to-day agentic use:
+
+- Basic prompt and REPL flow
+- Session and runtime state management
+- Anthropic API and OAuth authentication plumbing
+- A compact MVP tool registry
+- `CLAUDE.md` discovery and injection
+- MCP config parsing and bootstrap primitives
+
+It is **materially behind** the TS implementation in seven areas:
+
+| Area | Status |
+|---|---|
+| Tools surface | Partial — MVP registry only |
+| Hook execution | Config loaded; pipeline not executed |
+| Plugins | Absent |
+| Skills | File loading only; no registry or discovery |
+| CLI breadth | 6 subcommands, 15 slash commands |
+| Assistant orchestration | Simple agentic loop; no streaming executor |
+| Services | API/auth core only |
+
+## Critical bug fixes on this branch
+
+Four targeted bugs were identified and fixed before broader parity work proceeds.
+
+<AccordionGroup>
+  <Accordion title="Prompt mode tools enabled" icon="wrench">
+    Tools were not being enabled when the CLI ran in prompt (non-interactive) mode. Fixed in `rust/crates/rusty-claude-cli/src/main.rs:75-82`.
+  </Accordion>
+
+  <Accordion title="Default permission mode = danger-full-access" icon="shield">
+    The default permission mode was not set to `danger-full-access`. Fixed in three places:
+
+    - `rust/crates/rusty-claude-cli/src/args.rs:12-16` — CLI argument default
+    - `rust/crates/rusty-claude-cli/src/main.rs:348-353` — runtime enforcement
+    - `rust/crates/rusty-claude-cli/src/init.rs:4-9` — starter config template
+  </Accordion>
+
+  <Accordion title="Tool input {} prefix bug" icon="bug">
+    Streamed tool-input blocks were being prefixed with `{}` before the real JSON payload arrived, producing malformed tool calls. Fixed and guarded in both streaming and non-stream paths at `rust/crates/rusty-claude-cli/src/main.rs:2211-2256`.
+  </Accordion>
+
+  <Accordion title="Unlimited max_iterations" icon="infinity">
+    The conversation loop was capped at a low iteration count, cutting off long agentic sessions. `max_iterations` is now initialized to `usize::MAX` at `rust/crates/runtime/src/conversation.rs:119` and checked at `rust/crates/runtime/src/conversation.rs:143-148`.
+  </Accordion>
+</AccordionGroup>
+
+## What is working well
+
+The following capabilities are solid and production-ready in the Rust port:
+
+- **Prompt / REPL** — interactive rustyline REPL and one-shot `claw prompt` mode
+- **Session / runtime** — `ConversationRuntime` agentic loop, session persistence and resume
+- **API / OAuth** — Anthropic API client, SSE streaming, OAuth login/logout
+- **MVP tool registry** — `bash`, `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search`, `WebFetch`, `WebSearch`, `TodoWrite`, `Skill`, `Agent`, `ToolSearch`, `NotebookEdit`, `Sleep`, `SendUserMessage`, `Config`, `StructuredOutput`, `REPL`, `PowerShell`
+- **CLAUDE.md** — project memory discovery and injection into system prompt
+- **MCP config** — config parsing and bootstrap primitives
+
+## The 7 major gap areas
+
+<CardGroup cols={2}>
+  <Card title="Tools surface" icon="hammer" href="/parity/rust-vs-typescript">
+    MVP registry exists but large swaths of the upstream catalog are absent: AskUserQuestion, MCP resource tools, plan/worktree tools, task management, remote trigger, and schedule/cron tools.
+  </Card>
+  <Card title="Hook execution" icon="webhook" href="/parity/rust-vs-typescript">
+    Hook config is loaded and shown in reports, but the PreToolUse/PostToolUse execution pipeline is absent from the conversation loop.
+  </Card>
+  <Card title="Plugins" icon="plug" href="/parity/rust-vs-typescript">
+    No plugin crate, no install/load/validate/enable/disable surface, and no plugin CLI commands exist in the Rust workspace.
+  </Card>
+  <Card title="Skills" icon="graduation-cap" href="/parity/rust-vs-typescript">
+    The `Skill` tool loads local `SKILL.md` files directly, but there is no bundled skill registry, no `loadSkillsDir` equivalent, and no `/skills` slash command.
+  </Card>
+  <Card title="CLI breadth" icon="terminal" href="/parity/rust-vs-typescript">
+    Rust exposes 6 top-level subcommands and 15 slash commands. Missing: agents, plugins, MCP management, auto-mode, SSE/WebSocket/Hybrid transports.
+  </Card>
+  <Card title="Assistant orchestration" icon="sitemap" href="/parity/rust-vs-typescript">
+    A straightforward agentic loop exists, but the TS `StreamingToolExecutor` with sibling cancellation, fallback discard, and hook participation is not present.
+  </Card>
+  <Card title="Services" icon="server" href="/parity/rust-vs-typescript">
+    Rust covers the API/auth/runtime core. Analytics, plugin services, prompt suggestion, team memory sync, LSP management, and notifier/tips are all missing.
+  </Card>
+</CardGroup>
+
+## Detailed gap analysis
+
+For a section-by-section breakdown of every gap, including file-level evidence from both codebases, see the [Rust vs TypeScript parity analysis](/parity/rust-vs-typescript).

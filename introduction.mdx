@@ -1,0 +1,97 @@
+---
+title: "Introduction"
+description: "What Claw Code is, where it came from, and how it is structured."
+---
+
+Claw Code is a Rust and Python rewrite of the Claude Code agent harness. It delivers an interactive REPL, non-interactive one-shot mode, a full built-in tool system, MCP server lifecycle management, session persistence, and a configurable permission model — all compiled to a single native binary called `claw`.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Build and run `claw` in under five minutes.
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Prerequisites, build profiles, and verification steps.
+  </Card>
+</CardGroup>
+
+## Backstory
+
+At 4 AM on March 31, 2026, the Claude Code source was exposed publicly. Within hours it became the fastest repository in history to reach 50,000 GitHub stars — hitting the milestone in just two hours. Rather than redistribute proprietary code, the author sat down overnight and ported the core harness patterns to Python from scratch, pushing a working implementation before sunrise.
+
+The original TypeScript agent harness was studied to understand its tool-wiring, orchestration model, and runtime context management. The Python rewrite captures those architectural patterns without copying any proprietary source. With the Python foundation in place, an active Rust port followed — aiming for a faster, memory-safe harness runtime that becomes the definitive implementation.
+
+<Info>
+  The Rust implementation is the primary implementation surface. The Python workspace (`src/`) serves as a parity analysis layer against the upstream TypeScript harness.
+</Info>
+
+## Architecture overview
+
+The repository has two implementation surfaces:
+
+- **`rust/`** — The primary Rust workspace. This is where the `claw` binary is built. It contains the agentic runtime loop, API client, tool implementations, slash-command registry, session persistence, MCP client, and the REPL.
+- **`src/`** — The Python parity workspace. It mirrors the upstream command and tool inventories and provides a manifest query engine for tracking porting progress.
+
+## Crate structure
+
+The Rust workspace (`rust/`) is organized as a Cargo workspace with six crates:
+
+```
+rust/
+├── Cargo.toml              # Workspace root
+├── Cargo.lock
+└── crates/
+    ├── api/                # Anthropic API client + SSE streaming
+    ├── commands/           # Shared slash-command registry
+    ├── compat-harness/     # TS manifest extraction harness
+    ├── runtime/            # Session, config, permissions, MCP, prompts
+    ├── rusty-claude-cli/   # Main CLI binary (claw)
+    └── tools/              # Built-in tool implementations
+```
+
+| Crate | Responsibility |
+|-------|---------------|
+| `api` | HTTP client, SSE stream parser, request/response types, API key and OAuth bearer auth |
+| `commands` | Slash command definitions and help text generation |
+| `compat-harness` | Extracts tool and prompt manifests from upstream TypeScript source |
+| `runtime` | `ConversationRuntime` agentic loop, `ConfigLoader` hierarchy, `Session` persistence, permission policy, MCP client, system prompt assembly, usage tracking |
+| `rusty-claude-cli` | REPL, one-shot prompt, streaming display, tool call rendering, CLI argument parsing |
+| `tools` | Tool specs and execution: Bash, ReadFile, WriteFile, EditFile, GlobSearch, GrepSearch, WebSearch, WebFetch, Agent, TodoWrite, NotebookEdit, Skill, ToolSearch, REPL runtimes |
+
+## Feature status
+
+| Feature | Status |
+|---------|--------|
+| Anthropic API + streaming | Available |
+| OAuth login / logout | Available |
+| Interactive REPL (rustyline) | Available |
+| Tool system (bash, read, write, edit, grep, glob) | Available |
+| Web tools (search, fetch) | Available |
+| Sub-agent orchestration | Available |
+| Todo tracking | Available |
+| Notebook editing | Available |
+| CLAUDE.md / project memory | Available |
+| Config file hierarchy (`.claw.json`) | Available |
+| Permission system | Available |
+| MCP server lifecycle | Available |
+| Session persistence + resume | Available |
+| Extended thinking (thinking blocks) | Available |
+| Cost tracking + usage display | Available |
+| Git integration | Available |
+| Markdown terminal rendering (ANSI) | Available |
+| Model aliases (opus / sonnet / haiku) | Available |
+| Slash commands (`/status`, `/compact`, `/clear`, etc.) | Available |
+| Hooks (PreToolUse / PostToolUse) | Config only |
+| Plugin system | Planned |
+| Skills registry | Planned |
+
+## Stats
+
+- **~20K lines** of Rust across 6 crates
+- **Binary name:** `claw`
+- **Default model:** `claude-opus-4-6`
+- **Default permission mode:** `danger-full-access`
+- **Workspace edition:** Rust 2021
+
+<Tip>
+  Ready to run `claw`? Head to the [quickstart](/quickstart) to build from source and start your first session in minutes.
+</Tip>

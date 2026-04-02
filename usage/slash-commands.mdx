@@ -1,0 +1,348 @@
+---
+title: 'Slash commands'
+description: 'Complete reference for all slash commands available in the Claw Code interactive REPL.'
+---
+
+Slash commands are entered directly at the REPL prompt and begin with `/`. They control session state, display information, and trigger special actions without sending a message to the model.
+
+Type `/help` at any time to see the full list with one-line summaries.
+
+## Quick reference
+
+| Command | Argument | Resume supported | Description |
+|---|---|---|---|
+| `/help` | — | yes | Show available slash commands |
+| `/status` | — | yes | Show current session status |
+| `/cost` | — | yes | Show cumulative token usage for this session |
+| `/compact` | — | yes | Compact local session history |
+| `/clear` | `[--confirm]` | yes | Start a fresh local session |
+| `/model` | `[model]` | no | Show or switch the active model |
+| `/permissions` | `[read-only\|workspace-write\|danger-full-access]` | no | Show or switch the active permission mode |
+| `/config` | `[env\|hooks\|model\|plugins]` | yes | Inspect Claude config files or merged sections |
+| `/memory` | — | yes | Inspect loaded Claude instruction memory files |
+| `/init` | — | yes | Create a starter CLAUDE.md for this repo |
+| `/diff` | — | yes | Show git diff for current workspace changes |
+| `/export` | `[file]` | yes | Export the current conversation to a file |
+| `/session` | `[list\|switch <id>\|fork [branch]]` | no | List, switch, or fork managed local sessions |
+| `/resume` | `<session-path>` | no | Load a saved session into the REPL |
+| `/mcp` | `[list\|show <server>\|help]` | yes | Inspect configured MCP servers |
+| `/version` | — | yes | Show CLI version and build information |
+| `/sandbox` | — | yes | Show sandbox isolation status |
+| `/bughunter` | `[scope]` | no | Inspect the codebase for likely bugs |
+| `/commit` | — | no | Generate a commit message and create a git commit |
+| `/pr` | `[context]` | no | Draft or create a pull request from the conversation |
+| `/issue` | `[context]` | no | Draft or create a GitHub issue from the conversation |
+| `/ultraplan` | `[task]` | no | Run a deep planning prompt with multi-step reasoning |
+| `/teleport` | `<symbol-or-path>` | no | Jump to a file or symbol by searching the workspace |
+| `/debug-tool-call` | — | no | Replay the last tool call with debug details |
+| `/plugin` | `[list\|install\|enable\|disable\|uninstall\|update]` | no | Manage Claw Code plugins |
+| `/agents` | `[list\|help]` | yes | List configured agents |
+| `/skills` | `[list\|install <path>\|help]` | yes | List or install available skills |
+
+<Info>
+  **Resume supported** indicates whether the command can be used after resuming a session with `/session switch` or `/resume`. Commands marked "no" affect session identity and are disabled in resumed sessions.
+</Info>
+
+---
+
+## Session and display commands
+
+### /help
+
+Show the full list of available slash commands with their argument hints and summaries.
+
+```
+/help
+```
+
+### /status
+
+Show current session information: model in use, session ID, message count, and cumulative token usage.
+
+```
+/status
+```
+
+### /cost
+
+Print a detailed cost breakdown for the current session, including input tokens, output tokens, and total estimated USD cost.
+
+```
+/cost
+```
+
+### /version
+
+Display the `claw` CLI version and build metadata.
+
+```
+/version
+```
+
+### /sandbox
+
+Show the current sandbox isolation status — whether tool execution is running inside a sandboxed environment.
+
+```
+/sandbox
+```
+
+---
+
+## Conversation management
+
+### /compact
+
+Summarize older conversation history to reduce token usage while preserving recent context. Claw sends a compaction request to the model, receives a summary, and replaces older messages with that summary. The 4 most recent messages are always preserved verbatim.
+
+```
+/compact
+```
+
+<Tip>
+  Use `/compact` when your session approaches the model's context limit or when `/cost` shows unexpectedly high input token counts.
+</Tip>
+
+### /clear
+
+Discard the current conversation and start a fresh session. Prompts for confirmation unless `--confirm` is passed.
+
+```
+/clear
+/clear --confirm
+```
+
+<Warning>
+  `/clear` permanently discards unsaved conversation history. Use `/export` first if you want to keep a record.
+</Warning>
+
+### /export
+
+Export the current conversation to a file. If no path is given, Claw writes to a default location in the current directory.
+
+```
+/export
+/export conversation.json
+/export /tmp/session-backup.json
+```
+
+---
+
+## Model and permissions
+
+### /model
+
+Show the currently active model, or switch to a different one. Accepts a full model ID or a short alias (`opus`, `sonnet`, `haiku`).
+
+```
+/model
+/model sonnet
+/model claude-haiku-4-5-20251213
+```
+
+<Note>
+  `/model` is not available after resuming a session, because the model is locked to the one used when the session was created.
+</Note>
+
+### /permissions
+
+Show the current permission mode, or switch to a different one.
+
+```
+/permissions
+/permissions read-only
+/permissions workspace-write
+/permissions danger-full-access
+```
+
+Permission modes:
+
+| Mode | Description |
+|---|---|
+| `read-only` | Model can read files and search; no writes or shell execution |
+| `workspace-write` | Model can read and write files; restricted shell access |
+| `danger-full-access` | No restrictions; model can run arbitrary tools |
+
+---
+
+## Project and configuration
+
+### /config
+
+Inspect the resolved configuration for a specific section, or list all sections.
+
+```
+/config
+/config env
+/config hooks
+/config model
+/config plugins
+```
+
+### /memory
+
+Display the contents of all `CLAUDE.md` instruction memory files currently loaded for this session.
+
+```
+/memory
+```
+
+### /init
+
+Generate a starter `CLAUDE.md` file in the current repository. Claw inspects the project structure and produces a template with detected stack information and placeholder workflow sections.
+
+```
+/init
+```
+
+### /diff
+
+Show the `git diff` for all uncommitted changes in the current workspace.
+
+```
+/diff
+```
+
+---
+
+## Session persistence
+
+### /session
+
+List all saved sessions, switch the REPL to a different session, or fork the current session into a named branch.
+
+```
+/session list
+/session switch <session-id>
+/session fork
+/session fork my-experiment
+```
+
+### /resume
+
+Load a saved session file directly into the REPL by providing its file path.
+
+```
+/resume ~/.local/share/claw/sessions/abc123.json
+```
+
+---
+
+## MCP servers
+
+### /mcp
+
+Inspect the MCP (Model Context Protocol) servers configured for this session.
+
+```
+/mcp
+/mcp list
+/mcp show my-server
+/mcp help
+```
+
+---
+
+## AI-assisted workflow commands
+
+These commands trigger model-driven workflows. They are not available in resumed sessions.
+
+### /bughunter
+
+Ask the model to inspect the codebase for likely bugs. Optionally scope the search to a file, directory, or module.
+
+```
+/bughunter
+/bughunter src/parser.rs
+/bughunter "the authentication module"
+```
+
+### /commit
+
+Ask the model to generate an appropriate commit message based on the current `git diff` and create a commit.
+
+```
+/commit
+```
+
+### /pr
+
+Draft or open a pull request using the current conversation as context. Optionally provide additional context text.
+
+```
+/pr
+/pr "fixes the login redirect bug reported in issue #42"
+```
+
+### /issue
+
+Draft or create a GitHub issue from the conversation. Optionally provide context.
+
+```
+/issue
+/issue "memory leak in session compaction"
+```
+
+### /ultraplan
+
+Run a deep multi-step planning prompt. Claw engages the model in extended reasoning to produce a structured plan for the given task.
+
+```
+/ultraplan
+/ultraplan "migrate the database layer from SQLite to Postgres"
+```
+
+### /teleport
+
+Search the workspace for a file path or symbol and jump to it.
+
+```
+/teleport Session::compact
+/teleport src/runtime/session.rs
+```
+
+### /debug-tool-call
+
+Replay the most recent tool call with verbose debug output — useful when a tool produced unexpected results.
+
+```
+/debug-tool-call
+```
+
+---
+
+## Plugins, agents, and skills
+
+### /plugin
+
+Manage installed Claw Code plugins.
+
+```
+/plugin list
+/plugin install ./my-plugin
+/plugin enable my-plugin
+/plugin disable my-plugin
+/plugin uninstall <id>
+/plugin update <id>
+```
+
+Aliases: `/plugins`, `/marketplace`
+
+### /agents
+
+List agents configured for the current session.
+
+```
+/agents list
+/agents help
+```
+
+### /skills
+
+List or install skills available to the agent.
+
+```
+/skills list
+/skills install ./my-skill
+/skills help
+```

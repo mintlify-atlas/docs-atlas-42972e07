@@ -1,0 +1,509 @@
+---
+title: 'Agent tools'
+description: 'Orchestrate sub-agents, manage tasks, edit notebooks, and control session state with Claw Code agent tools.'
+---
+
+Agent tools handle orchestration, task tracking, and session management. They allow the model to delegate work to specialized sub-agents, communicate with the user, and inspect or modify its own configuration.
+
+<CardGroup cols={2}>
+  <Card title="Agent" icon="robot" href="#agent">
+    Launch a specialized agent task.
+  </Card>
+  <Card title="TodoWrite" icon="list-check" href="#todowrite">
+    Update the structured task list for the session.
+  </Card>
+  <Card title="NotebookEdit" icon="book-open" href="#notebookedit">
+    Replace, insert, or delete cells in a Jupyter notebook.
+  </Card>
+  <Card title="Skill" icon="graduation-cap" href="#skill">
+    Load a local skill definition and its instructions.
+  </Card>
+  <Card title="ToolSearch" icon="magnifying-glass" href="#toolsearch">
+    Search for deferred or specialized tools by name or keywords.
+  </Card>
+  <Card title="StructuredOutput" icon="brackets-curly" href="#structuredoutput">
+    Return structured output in the requested format.
+  </Card>
+  <Card title="SendUserMessage" icon="message" href="#sendusermessage">
+    Send a message to the user.
+  </Card>
+  <Card title="Config" icon="gear" href="#config">
+    Get or set Claw Code settings.
+  </Card>
+</CardGroup>
+
+---
+
+## Agent
+
+Launch a specialized agent task and persist its handoff metadata. The sub-agent runs with its own conversation context, system prompt, and tool set. The parent session receives an `AgentOutput` manifest that tracks the agent's status and output file location.
+
+**Required permission:** `danger-full-access`
+
+### Parameters
+
+<ParamField body="description" type="string" required>
+  A short description of the task the agent is being given. Used for display and in the handoff manifest.
+</ParamField>
+
+<ParamField body="prompt" type="string" required>
+  The full prompt to send to the sub-agent.
+</ParamField>
+
+<ParamField body="subagent_type" type="string">
+  Optional type identifier for the sub-agent. Determines which specialized system prompt is loaded.
+</ParamField>
+
+<ParamField body="name" type="string">
+  Human-readable name for the agent. Used in the manifest and status display.
+</ParamField>
+
+<ParamField body="model" type="string">
+  Model alias or full model ID for the sub-agent to use. Defaults to the session model.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "Agent",
+  "input": {
+    "description": "Write unit tests for the authentication module",
+    "prompt": "Write comprehensive unit tests for every function in src/auth.rs. Use the existing test conventions in the codebase.",
+    "subagent_type": "test-writer",
+    "model": "sonnet"
+  }
+}
+```
+
+```json Tool result
+{
+  "agentId": "agent_a1b2c3d4",
+  "name": "test-writer",
+  "description": "Write unit tests for the authentication module",
+  "subagentType": "test-writer",
+  "model": "claude-sonnet-4-6",
+  "status": "completed",
+  "outputFile": ".claw/agents/agent_a1b2c3d4/output.md",
+  "manifestFile": ".claw/agents/agent_a1b2c3d4/manifest.json",
+  "createdAt": "2026-04-02T10:00:00Z",
+  "completedAt": "2026-04-02T10:02:14Z"
+}
+```
+
+</CodeGroup>
+
+### How sub-agents work
+
+<Steps>
+  <Step title="Spawn">
+    The runtime creates a new `ConversationRuntime` with the sub-agent's system prompt and allowed tools.
+  </Step>
+  <Step title="Execute">
+    The sub-agent processes the prompt, calling tools and generating responses in its own isolated context.
+  </Step>
+  <Step title="Persist">
+    On completion, the agent writes its output to a file and records status in a manifest JSON file.
+  </Step>
+  <Step title="Return">
+    The parent session receives the manifest, including file paths where output can be read.
+  </Step>
+</Steps>
+
+---
+
+## TodoWrite
+
+Update the structured task list for the current session. Each call replaces the entire task list with the provided array of todo items. The model uses this tool to plan, track progress, and communicate task status to the user.
+
+**Required permission:** `workspace-write`
+
+### Parameters
+
+<ParamField body="todos" type="object[]" required>
+  Array of todo items. Each item must have `content`, `activeForm`, and `status`.
+
+  <Expandable title="Todo item properties">
+    <ParamField body="content" type="string" required>
+      The task description.
+    </ParamField>
+    <ParamField body="activeForm" type="string" required>
+      The display form of the task content.
+    </ParamField>
+    <ParamField body="status" type="string" required>
+      One of `pending`, `in_progress`, or `completed`.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "TodoWrite",
+  "input": {
+    "todos": [
+      {
+        "content": "Read existing test files",
+        "activeForm": "Read existing test files",
+        "status": "completed"
+      },
+      {
+        "content": "Write tests for auth module",
+        "activeForm": "Write tests for auth module",
+        "status": "in_progress"
+      },
+      {
+        "content": "Run test suite and fix failures",
+        "activeForm": "Run test suite and fix failures",
+        "status": "pending"
+      }
+    ]
+  }
+}
+```
+
+```json Tool result
+{
+  "oldTodos": [],
+  "newTodos": [
+    { "content": "Read existing test files", "activeForm": "Read existing test files", "status": "completed" },
+    { "content": "Write tests for auth module", "activeForm": "Write tests for auth module", "status": "in_progress" },
+    { "content": "Run test suite and fix failures", "activeForm": "Run test suite and fix failures", "status": "pending" }
+  ]
+}
+```
+
+</CodeGroup>
+
+<Tip>
+Call `TodoWrite` frequently: when starting a multi-step task to plan it out, when completing a step to mark it done, and when discovering new required steps. This keeps the task list visible and accurate throughout the session.
+</Tip>
+
+---
+
+## NotebookEdit
+
+Replace, insert, or delete a cell in a Jupyter notebook. The notebook file is read, the requested edit applied, and the file written back to disk.
+
+**Required permission:** `workspace-write`
+
+### Parameters
+
+<ParamField body="notebook_path" type="string" required>
+  Path to the `.ipynb` notebook file.
+</ParamField>
+
+<ParamField body="cell_id" type="string">
+  ID of the cell to edit, replace, or delete. Required for `replace` and `delete` modes; omit for `insert`.
+</ParamField>
+
+<ParamField body="new_source" type="string">
+  New source content for the cell. Required for `replace` and `insert` modes.
+</ParamField>
+
+<ParamField body="cell_type" type="string">
+  Type of the new cell: `code` or `markdown`. Used when inserting a new cell.
+</ParamField>
+
+<ParamField body="edit_mode" type="string">
+  Operation to perform: `replace`, `insert`, or `delete`. Defaults to `replace`.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call (replace)
+{
+  "name": "NotebookEdit",
+  "input": {
+    "notebook_path": "analysis/report.ipynb",
+    "cell_id": "cell-42",
+    "new_source": "import pandas as pd\ndf = pd.read_csv('data.csv')\ndf.head()",
+    "cell_type": "code",
+    "edit_mode": "replace"
+  }
+}
+```
+
+```json Tool call (insert)
+{
+  "name": "NotebookEdit",
+  "input": {
+    "notebook_path": "analysis/report.ipynb",
+    "new_source": "## Results\n\nThe following section summarizes the analysis.",
+    "cell_type": "markdown",
+    "edit_mode": "insert"
+  }
+}
+```
+
+</CodeGroup>
+
+---
+
+## Skill
+
+Load a local skill definition and its instructions. Skills are SKILL.md files stored in the skills registry directory. The model uses this tool to acquire specialized context or workflow instructions before starting a domain-specific task.
+
+**Required permission:** `read-only`
+
+### Parameters
+
+<ParamField body="skill" type="string" required>
+  Name of the skill to load. Claw resolves this to the corresponding SKILL.md file in the skills registry.
+</ParamField>
+
+<ParamField body="args" type="string">
+  Optional arguments passed to the skill. Interpretation depends on the individual skill definition.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "Skill",
+  "input": {
+    "skill": "doc-author",
+    "args": "collaborative"
+  }
+}
+```
+
+```json Tool result
+{
+  "skill": "doc-author",
+  "path": "/home/user/.config/claw/skills/doc-author/SKILL.md",
+  "args": "collaborative",
+  "description": "Write, edit, and maintain documentation.",
+  "prompt": "# Skill: doc-author\n..."
+}
+```
+
+</CodeGroup>
+
+---
+
+## ToolSearch
+
+Search for deferred or specialized tools by exact name or keywords. Useful when the model needs to check whether a particular tool exists before attempting to call it, or to discover tools registered by MCP servers.
+
+**Required permission:** `read-only`
+
+### Parameters
+
+<ParamField body="query" type="string" required>
+  Tool name or keywords to search for.
+</ParamField>
+
+<ParamField body="max_results" type="integer">
+  Maximum number of results to return. Must be at least 1.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "ToolSearch",
+  "input": {
+    "query": "database",
+    "max_results": 5
+  }
+}
+```
+
+```json Tool result
+{
+  "query": "database",
+  "normalized_query": "database",
+  "matches": ["db_query", "db_migrate"],
+  "total_deferred_tools": 12,
+  "pending_mcp_servers": ["postgres-mcp"]
+}
+```
+
+</CodeGroup>
+
+---
+
+## StructuredOutput
+
+Return structured output in the requested format. Used when the session was started with `--output-format json` or when the orchestrating system expects a machine-readable response. All fields provided in the input are echoed back in the `structured_output` map.
+
+**Required permission:** `read-only`
+
+### Parameters
+
+<ParamField body="(any)" type="any">
+  Any key-value pairs to include in the structured output. The schema accepts `additionalProperties: true`.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "StructuredOutput",
+  "input": {
+    "status": "success",
+    "files_modified": ["src/main.rs", "src/lib.rs"],
+    "tests_passed": 42
+  }
+}
+```
+
+```json Tool result
+{
+  "data": "{\"status\":\"success\",\"files_modified\":[\"src/main.rs\",\"src/lib.rs\"],\"tests_passed\":42}",
+  "structured_output": {
+    "status": "success",
+    "files_modified": ["src/main.rs", "src/lib.rs"],
+    "tests_passed": 42
+  }
+}
+```
+
+</CodeGroup>
+
+---
+
+## SendUserMessage
+
+Send a message to the user outside the normal conversation flow. Use `status: "normal"` for expected updates and `status: "proactive"` for unsolicited information the model decides the user should know.
+
+**Required permission:** `read-only`
+
+### Parameters
+
+<ParamField body="message" type="string" required>
+  The message text to send to the user.
+</ParamField>
+
+<ParamField body="status" type="string" required>
+  Message priority. One of `normal` or `proactive`.
+</ParamField>
+
+<ParamField body="attachments" type="string[]">
+  File paths to attach to the message. Each path is resolved and metadata (size, image flag) is included in the response.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "SendUserMessage",
+  "input": {
+    "message": "The test suite is failing due to a missing environment variable. Please set DATABASE_URL before continuing.",
+    "status": "proactive",
+    "attachments": ["logs/test-output.txt"]
+  }
+}
+```
+
+```json Tool result
+{
+  "message": "The test suite is failing due to a missing environment variable. Please set DATABASE_URL before continuing.",
+  "attachments": [
+    { "path": "logs/test-output.txt", "size": 4096, "isImage": false }
+  ],
+  "sentAt": "2026-04-02T10:15:00Z"
+}
+```
+
+</CodeGroup>
+
+---
+
+## Config
+
+Get or set Claw Code settings. When called with only `setting`, returns the current value. When called with `setting` and `value`, updates the setting and returns the previous and new values.
+
+**Required permission:** `workspace-write`
+
+### Parameters
+
+<ParamField body="setting" type="string" required>
+  The configuration key to read or update.
+</ParamField>
+
+<ParamField body="value" type="string | boolean | number">
+  New value to set. Omit to read the current value.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call (read)
+{
+  "name": "Config",
+  "input": {
+    "setting": "model"
+  }
+}
+```
+
+```json Tool call (write)
+{
+  "name": "Config",
+  "input": {
+    "setting": "model",
+    "value": "claude-sonnet-4-6"
+  }
+}
+```
+
+```json Tool result (write)
+{
+  "success": true,
+  "operation": "set",
+  "setting": "model",
+  "previousValue": "claude-opus-4-6",
+  "newValue": "claude-sonnet-4-6"
+}
+```
+
+</CodeGroup>
+
+---
+
+## Plan mode tools
+
+Two tools control the worktree-local planning mode, which lets the model switch into a read-only planning state before executing changes.
+
+<AccordionGroup>
+  <Accordion title="EnterPlanMode">
+    Enable a worktree-local planning mode override and remember the previous local setting for `ExitPlanMode`.
+
+    **Required permission:** `workspace-write`
+
+    **Parameters:** None.
+
+    ```json
+    { "name": "EnterPlanMode", "input": {} }
+    ```
+  </Accordion>
+  <Accordion title="ExitPlanMode">
+    Restore or clear the worktree-local planning mode override created by `EnterPlanMode`.
+
+    **Required permission:** `workspace-write`
+
+    **Parameters:** None.
+
+    ```json
+    { "name": "ExitPlanMode", "input": {} }
+    ```
+  </Accordion>
+</AccordionGroup>

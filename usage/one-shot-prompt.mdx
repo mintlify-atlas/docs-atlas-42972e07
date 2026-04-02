@@ -1,0 +1,177 @@
+---
+title: 'One-shot prompt'
+description: 'Run a single non-interactive prompt and exit — ideal for scripting, CI pipelines, and automation.'
+---
+
+The `prompt` subcommand sends a single message to Claude, waits for the agentic loop to complete, prints the result, and exits. No REPL session is opened.
+
+## Command syntax
+
+```bash
+claw prompt <text...>
+```
+
+All positional arguments after `prompt` are joined with spaces to form the prompt. Quoting is optional for simple prompts but recommended for anything containing shell special characters.
+
+```bash
+# Simple usage
+claw prompt explain this codebase
+
+# Quoted for safety
+claw prompt "fix the null check in src/parser.rs"
+
+# Multi-word prompt passed as separate tokens
+claw prompt summarize the last 10 git commits
+```
+
+You can also use the `-p` shorthand (compatible with the Claude Code `-p` flag):
+
+```bash
+claw -p "explain the session management system"
+```
+
+Any unrecognized text passed directly without a subcommand is also treated as a prompt:
+
+```bash
+claw "what does the Config struct do?"
+```
+
+## Global flags
+
+These flags apply to all commands including `prompt`. Pass them before the subcommand name.
+
+| Flag | Values | Default | Description |
+|---|---|---|---|
+| `--model` | alias or full model ID | `claude-opus-4-6` | Model to use for this run |
+| `--permission-mode` | `read-only`, `workspace-write`, `danger-full-access` | `danger-full-access` | Tool permission policy |
+| `--output-format` | `text`, `json` | `text` | Output format |
+| `--allowedTools` | comma-separated tool names | all tools | Restrict which tools the model may call |
+
+## Output formats
+
+### text
+
+Default. Streams the model's final response to stdout with ANSI Markdown rendering.
+
+```bash
+claw prompt "what does the Config struct do?"
+```
+
+### json
+
+Emits a single JSON object to stdout after the agentic loop completes. Contains the full response, token usage, and cost.
+
+```bash
+claw --output-format json prompt "list all public functions in src/lib.rs"
+```
+
+## Model selection
+
+Use the `--model` flag with a full model ID or a short alias:
+
+<CodeGroup>
+
+```bash Using an alias
+claw --model sonnet prompt "review this PR for obvious bugs"
+```
+
+```bash Using a full model ID
+claw --model claude-sonnet-4-6 prompt "review this PR for obvious bugs"
+```
+
+</CodeGroup>
+
+Available aliases:
+
+| Alias | Resolves to |
+|---|---|
+| `opus` | `claude-opus-4-6` |
+| `sonnet` | `claude-sonnet-4-6` |
+| `haiku` | `claude-haiku-4-5-20251213` |
+
+## Permission mode
+
+Control which tools the model is allowed to invoke:
+
+```bash
+# Read-only: the model can read files and search but cannot write or execute
+claw --permission-mode read-only prompt "summarize the architecture"
+
+# Workspace-write: allows file writes but not arbitrary shell execution
+claw --permission-mode workspace-write prompt "add docstrings to all public functions"
+
+# danger-full-access: no restrictions (default)
+claw --permission-mode danger-full-access prompt "run cargo test and fix any failures"
+```
+
+## Restricting tools
+
+Use `--allowedTools` to pass a comma-separated list of tool names the model may call. All other tools are disabled for that run.
+
+```bash
+# Allow only file reading and grep
+claw --allowedTools read_file,grep_search prompt "find all TODO comments"
+
+# Allow bash execution only
+claw --allowedTools bash prompt "run the linter and show me the output"
+
+# Using short aliases
+claw --allowedTools read,grep,glob prompt "search the codebase"
+```
+
+<Note>
+  Tool names are normalized: dashes become underscores and names are lowercased. Short aliases (`read`, `write`, `edit`, `glob`, `grep`) expand to their canonical names. Tools with mixed-case names (e.g., `WebFetch`, `WebSearch`, `REPL`, `TodoWrite`) should be passed as-is or lowercased.
+</Note>
+
+## Example invocations
+
+<CodeGroup>
+
+```bash Summarize a file
+claw prompt "summarize /src/main.rs in one paragraph"
+```
+
+```bash Run and report tests
+claw --permission-mode danger-full-access prompt "run cargo test --workspace and report any failures"
+```
+
+```bash Fast model for quick tasks
+claw --model haiku prompt "what is the return type of Session::new?"
+```
+
+```bash JSON output for tooling
+claw --output-format json prompt "list all structs in src/session.rs" | jq '.response'
+```
+
+</CodeGroup>
+
+## Using JSON output for scripting and CI
+
+JSON output makes it straightforward to integrate `claw` into shell pipelines and CI jobs:
+
+```bash
+# Capture final result in CI and fail on non-zero exit
+claw --output-format json prompt "run all tests and confirm they pass" \
+  | tee result.json
+echo "Exit: $?"
+```
+
+## Piping output
+
+Because `text` format writes to stdout, you can pipe it directly to other tools:
+
+```bash
+claw prompt "list all exported symbols in src/lib.rs" | less
+claw prompt "write a one-line description of each crate" | tee docs/overview.txt
+```
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Agentic loop completed successfully |
+| non-zero | An error occurred (API failure, tool error, invalid arguments) |
+
+<Note>
+  The exit code reflects whether `claw` itself ran successfully, not whether the model's answer was correct. Use `--output-format json` and inspect the response field to validate model output programmatically.
+</Note>

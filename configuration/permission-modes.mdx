@@ -1,0 +1,151 @@
+---
+title: 'Permission modes'
+description: 'Control which tools Claw Code can invoke and how it escalates when elevated access is needed.'
+---
+
+Claw Code enforces tool access through a layered permission system. A global mode sets the baseline, and per-tool rules can override it for specific patterns.
+
+## The three permission modes
+
+| Mode                 | CLI value            | Description                                                                 |
+| -------------------- | -------------------- | --------------------------------------------------------------------------- |
+| `ReadOnly`           | `read-only`          | Only read and search tools are permitted. No writes, no shell execution.    |
+| `WorkspaceWrite`     | `workspace-write`    | Read and write tools within the workspace are permitted. Dangerous tools (arbitrary shell commands, network access) still require escalation. |
+| `DangerFullAccess`   | `danger-full-access` | All tools are permitted without additional checks. **This is the default.** |
+
+<Warning>
+`danger-full-access` is the default mode. Claw Code will execute any tool the model requests without prompting. Use a more restrictive mode when running untrusted prompts or in automated pipelines.
+</Warning>
+
+## Setting the mode
+
+### CLI flag
+
+Pass `--permission-mode` when starting `claw`:
+
+```bash
+claw --permission-mode read-only
+claw --permission-mode workspace-write
+claw --permission-mode danger-full-access   # default
+```
+
+### Config file
+
+Set `permissionMode` in any `.claw.json`. The key is also accepted nested under `permissions.defaultMode` for backward compatibility:
+
+<CodeGroup>
+
+```json permissionMode key
+{
+  "permissionMode": "workspace-write"
+}
+```
+
+```json permissions.defaultMode (legacy)
+{
+  "permissions": {
+    "defaultMode": "workspace-write"
+  }
+}
+```
+
+</CodeGroup>
+
+### Skip all permission checks
+
+The `--dangerously-skip-permissions` flag bypasses the entire permission policy, including deny rules. Use only in fully trusted, isolated environments:
+
+```bash
+claw --dangerously-skip-permissions
+```
+
+### Switch modes at runtime
+
+Use the `/permissions` slash command inside the REPL to view or change the active mode without restarting:
+
+```
+/permissions                   # show current mode
+/permissions read-only         # switch to read-only
+/permissions workspace-write   # switch to workspace-write
+/permissions danger-full-access
+```
+
+## Permission rules
+
+Rules allow fine-grained control independent of the global mode. They are configured under the `permissions` key in `.claw.json` and map to the `RuntimePermissionRuleConfig` struct.
+
+<ParamField path="permissions.allow" type="array of strings">
+  Patterns that unconditionally permit a tool call, even if the active mode would deny it.
+</ParamField>
+
+<ParamField path="permissions.deny" type="array of strings">
+  Patterns that unconditionally deny a tool call, regardless of the active mode or any allow rule. Deny rules are evaluated first.
+</ParamField>
+
+<ParamField path="permissions.ask" type="array of strings">
+  Patterns that trigger an interactive prompt before the tool runs, even in `danger-full-access` mode.
+</ParamField>
+
+### Rule format
+
+Rules take the form `ToolName(pattern)`. The tool name is matched exactly; the pattern is matched against the serialised tool input.
+
+```json
+{
+  "permissions": {
+    "allow": ["Bash(git *)"],
+    "deny":  ["Bash(rm -rf *)"],
+    "ask":   ["WriteFile(/etc/*)"]
+  }
+}
+```
+
+### Rule evaluation order
+
+1. **Deny rules** — if any deny rule matches, the tool call is immediately blocked with a reason message.
+2. **Ask rules** — if any ask rule matches and no deny rule matched, the user is prompted interactively.
+3. **Allow rules** — if any allow rule matches, the tool call proceeds regardless of the active mode.
+4. **Mode check** — the tool's required mode is compared against the active mode. If `required_mode > active_mode`, the call is denied (or the user is prompted if the mode is `Prompt`).
+
+## How modes affect tools
+
+Each built-in tool declares a minimum required mode. The permission policy compares this against the active mode:
+
+| Scenario                                       | Outcome                     |
+| ---------------------------------------------- | --------------------------- |
+| `active_mode >= required_mode`                 | Allowed                     |
+| `active_mode == WorkspaceWrite`, `required == DangerFullAccess` | User prompted (or denied if no prompter) |
+| `active_mode < required_mode` (all other cases) | Denied with a reason message |
+
+The `PermissionOutcome` returned to the runtime is either `Allow` or `Deny { reason }`.
+
+## Best practices
+
+<CardGroup cols={2}>
+  <Card title="Automated pipelines" icon="robot" href="/configuration/permission-modes">
+    Use `read-only` or `workspace-write` so an unexpected model output cannot run destructive shell commands.
+  </Card>
+  <Card title="Shared projects" icon="users" href="/configuration/permission-modes">
+    Commit a `.claw.json` with `workspace-write` and explicit `deny` rules for sensitive paths. Team members get safe defaults without extra steps.
+  </Card>
+  <Card title="Local development" icon="code" href="/configuration/permission-modes">
+    `danger-full-access` is fine for interactive sessions where you review every tool call in the REPL before it executes.
+  </Card>
+  <Card title="Untrusted prompts" icon="shield" href="/configuration/permission-modes">
+    Combine `read-only` with an `ask` rule on `Bash(*)` to ensure every shell invocation requires explicit approval.
+  </Card>
+</CardGroup>
+
+## Quick reference
+
+```bash
+# Start with read-only
+claw --permission-mode read-only
+
+# Switch to workspace-write once you trust the session
+# (inside the REPL)
+/permissions workspace-write
+
+# Bypass all checks (CI, trusted sandbox only)
+claw --dangerously-skip-permissions
+```

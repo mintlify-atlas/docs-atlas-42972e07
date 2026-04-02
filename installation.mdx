@@ -1,0 +1,141 @@
+---
+title: "Installation"
+description: "Prerequisites, build profiles, binary verification, and project initialization for claw."
+---
+
+Claw Code is distributed as source only. You build the `claw` binary locally using Cargo. This page covers everything from prerequisites through first-run verification.
+
+## Prerequisites
+
+| Requirement | Notes |
+|-------------|-------|
+| Rust stable toolchain | Install via [rustup.rs](https://rustup.rs). Run `rustup update stable` to ensure you are on stable. |
+| Cargo | Included with the Rust toolchain. |
+| git | Required to clone the repository. |
+| `ANTHROPIC_API_KEY` | Required unless you authenticate via OAuth with `claw login`. |
+
+<Info>
+  Claw Code's Cargo workspace uses Rust edition 2021. Any stable toolchain released after mid-2021 supports it.
+</Info>
+
+## Clone the repository
+
+```bash
+git clone https://github.com/ultraworkers/claw-code-parity.git
+cd claw-code-parity
+```
+
+## Build from source
+
+All build commands run from inside the `rust/` directory, which is the Cargo workspace root.
+
+<Steps>
+  <Step title="Enter the Rust workspace">
+    ```bash
+    cd rust/
+    ```
+  </Step>
+
+  <Step title="Build the release binary">
+    ```bash
+    cargo build --release
+    ```
+
+    The compiled binary is placed at `rust/target/release/claw`.
+  </Step>
+
+  <Step title="(Optional) Add claw to your PATH">
+    ```bash
+    export PATH="$PWD/target/release:$PATH"
+    ```
+
+    Add this line to your shell profile (`~/.bashrc`, `~/.zshrc`, etc.) to make it permanent.
+  </Step>
+</Steps>
+
+## Build profiles
+
+| Profile | Command | Use case |
+|---------|---------|----------|
+| Release | `cargo build --release` | Production use — fully optimized, smaller binary |
+| Debug | `cargo build` | Development — faster compilation, includes debug symbols |
+
+<Warning>
+  Debug builds are significantly slower at runtime than release builds. Use `cargo build --release` for normal use.
+</Warning>
+
+## Model aliases
+
+Short model names are expanded at runtime. You can use them anywhere `--model` is accepted:
+
+| Alias | Resolves to |
+|-------|-------------|
+| `opus` | `claude-opus-4-6` |
+| `sonnet` | `claude-sonnet-4-6` |
+| `haiku` | `claude-haiku-4-5-20251213` |
+
+The default model when `--model` is omitted is `claude-opus-4-6`.
+
+## Verify the build
+
+Confirm the binary is working by printing the version:
+
+```bash
+./target/release/claw --version
+```
+
+Or print the current session status snapshot:
+
+```bash
+./target/release/claw status
+```
+
+## Initialize project config
+
+Run `claw init` in any project directory to scaffold the configuration files that Claw Code uses:
+
+```bash
+claw init
+```
+
+`claw init` creates the following artifacts (skipping any that already exist):
+
+| Artifact | Description |
+|----------|-------------|
+| `.claude/` | Directory for local Claw Code state |
+| `.claude.json` | Project configuration with default permission mode `dontAsk` |
+| `.gitignore` | Entries for `.claude/settings.local.json` and `.claude/sessions/` |
+| `CLAUDE.md` | Project memory file — guidance for Claw Code when working in this repo |
+
+The generated `CLAUDE.md` is populated with detected language and framework markers. Review it and tailor it to your project before committing.
+
+<Tip>
+  `claw init` is idempotent. Running it a second time skips files that already exist and only appends missing entries to `.gitignore`. It is safe to re-run after making changes.
+</Tip>
+
+## Update claw
+
+To update to the latest version, pull the repository and rebuild:
+
+```bash
+git pull
+cd rust/
+cargo build --release
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Already built? Run your first session now.
+  </Card>
+  <Card title="Configuration" icon="gear" href="/configuration/overview">
+    Set up API keys, permission modes, and the config file hierarchy.
+  </Card>
+  <Card title="Authentication" icon="key" href="/configuration/authentication">
+    API key vs OAuth — how to set up and rotate credentials.
+  </Card>
+  <Card title="Permission modes" icon="shield" href="/configuration/permission-modes">
+    Read-only, workspace-write, and danger-full-access explained.
+  </Card>
+</CardGroup>

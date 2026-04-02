@@ -1,0 +1,257 @@
+---
+title: 'Shell tools'
+description: 'Execute shell commands, REPL sessions, and PowerShell scripts with Claw Code shell tools.'
+---
+
+Shell tools let the model run arbitrary code and commands in the workspace environment. All shell execution tools require `danger-full-access` permission, except `Sleep` which only requires `read-only`.
+
+<Warning>
+Shell tools can execute arbitrary code. Only use `danger-full-access` or `--dangerously-skip-permissions` in isolated, trusted environments.
+</Warning>
+
+<CardGroup cols={2}>
+  <Card title="bash" icon="terminal" href="#bash">
+    Execute a shell command in the current workspace.
+  </Card>
+  <Card title="REPL" icon="code" href="#repl">
+    Execute code in a REPL-like subprocess.
+  </Card>
+  <Card title="PowerShell" icon="rectangle-terminal" href="#powershell">
+    Execute a PowerShell command with optional timeout.
+  </Card>
+  <Card title="Sleep" icon="clock" href="#sleep">
+    Wait for a specified duration without holding a shell process.
+  </Card>
+</CardGroup>
+
+---
+
+## bash
+
+Execute a shell command in the current workspace. The command runs in the workspace directory and its full stdout/stderr output is returned to the model.
+
+**Required permission:** `danger-full-access`
+
+### Parameters
+
+<ParamField body="command" type="string" required>
+  The shell command to execute.
+</ParamField>
+
+<ParamField body="timeout" type="integer">
+  Maximum execution time in seconds. The process is killed if the timeout is exceeded.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Human-readable description of what the command does. Displayed in the UI during execution.
+</ParamField>
+
+<ParamField body="run_in_background" type="boolean">
+  When `true`, the command runs detached and control returns immediately without waiting for it to finish.
+</ParamField>
+
+<ParamField body="dangerouslyDisableSandbox" type="boolean">
+  Disable all sandboxing for this command.
+</ParamField>
+
+<ParamField body="namespaceRestrictions" type="boolean">
+  Apply Linux namespace restrictions to the subprocess.
+</ParamField>
+
+<ParamField body="isolateNetwork" type="boolean">
+  Run the command with network access isolated.
+</ParamField>
+
+<ParamField body="filesystemMode" type="string">
+  Control filesystem access for the subprocess. One of `off`, `workspace-only`, or `allow-list`.
+</ParamField>
+
+<ParamField body="allowedMounts" type="string[]">
+  List of filesystem paths the subprocess is permitted to access when `filesystemMode` is `allow-list`.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "bash",
+  "input": {
+    "command": "cargo test --workspace 2>&1",
+    "timeout": 120,
+    "description": "Run all workspace tests"
+  }
+}
+```
+
+```json Tool result
+{
+  "stdout": "running 42 tests\ntest result: ok. 42 passed; 0 failed",
+  "stderr": "",
+  "exit_code": 0,
+  "duration_ms": 8341
+}
+```
+
+</CodeGroup>
+
+### Permission modes and bash
+
+The active permission mode controls whether `bash` is available at all:
+
+| Mode | bash available |
+|------|---------------|
+| `read-only` | No |
+| `workspace-write` | No |
+| `danger-full-access` | Yes |
+
+Use `--permission-mode` to set the active mode, or `--dangerously-skip-permissions` to bypass all checks:
+
+```bash
+claw --permission-mode danger-full-access prompt "run the test suite"
+```
+
+### Output capture
+
+`bash` captures both `stdout` and `stderr` from the subprocess and returns them in the tool result. The model sees the combined output and can reason about exit codes, error messages, and command output before deciding on the next action.
+
+---
+
+## REPL
+
+Execute code in a REPL-like subprocess. Useful for running interpreted code in languages like Python, JavaScript, or Ruby without spawning a full shell session.
+
+**Required permission:** `danger-full-access`
+
+### Parameters
+
+<ParamField body="code" type="string" required>
+  The source code to execute.
+</ParamField>
+
+<ParamField body="language" type="string" required>
+  The language interpreter to use (e.g., `python`, `javascript`, `ruby`).
+</ParamField>
+
+<ParamField body="timeout_ms" type="integer">
+  Maximum execution time in milliseconds. The process is killed if exceeded.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "REPL",
+  "input": {
+    "code": "import json\ndata = {'key': 'value'}\nprint(json.dumps(data, indent=2))",
+    "language": "python",
+    "timeout_ms": 10000
+  }
+}
+```
+
+```json Tool result
+{
+  "language": "python",
+  "stdout": "{\n  \"key\": \"value\"\n}\n",
+  "stderr": "",
+  "exit_code": 0,
+  "durationMs": 312
+}
+```
+
+</CodeGroup>
+
+---
+
+## PowerShell
+
+Execute a PowerShell command with optional timeout. Provides the same capabilities as `bash` but through the PowerShell runtime.
+
+**Required permission:** `danger-full-access`
+
+### Parameters
+
+<ParamField body="command" type="string" required>
+  The PowerShell command or script to execute.
+</ParamField>
+
+<ParamField body="timeout" type="integer">
+  Maximum execution time in seconds.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Human-readable description of what the command does.
+</ParamField>
+
+<ParamField body="run_in_background" type="boolean">
+  When `true`, runs the command detached without waiting for completion.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "PowerShell",
+  "input": {
+    "command": "Get-ChildItem -Path . -Recurse -Filter *.ps1",
+    "timeout": 30,
+    "description": "List all PowerShell scripts in the workspace"
+  }
+}
+```
+
+```json Tool result
+{
+  "stdout": "    Directory: C:\\workspace\n\nMode   LastWriteTime   Length Name\n----   -------------   ------ ----\n-a---  04/02/2026      1024   deploy.ps1\n",
+  "stderr": "",
+  "exit_code": 0
+}
+```
+
+</CodeGroup>
+
+---
+
+## Sleep
+
+Wait for a specified duration without holding a shell process open. Use this when the model needs to pause between operations — for example, waiting for an external service to become ready — without consuming a bash subprocess slot.
+
+**Required permission:** `read-only`
+
+### Parameters
+
+<ParamField body="duration_ms" type="integer" required>
+  Duration to wait in milliseconds. Must be 0 or greater.
+</ParamField>
+
+### Example
+
+<CodeGroup>
+
+```json Tool call
+{
+  "name": "Sleep",
+  "input": {
+    "duration_ms": 3000
+  }
+}
+```
+
+```json Tool result
+{
+  "duration_ms": 3000,
+  "message": "Slept for 3000ms"
+}
+```
+
+</CodeGroup>
+
+<Tip>
+`Sleep` is the preferred way to add delays between operations. It does not require `danger-full-access` and avoids spawning a shell process.
+</Tip>

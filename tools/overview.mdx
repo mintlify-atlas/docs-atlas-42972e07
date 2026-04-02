@@ -1,0 +1,160 @@
+---
+title: 'Tools overview'
+description: 'How the built-in tool system works in Claw Code, including tool specs, permissions, and the tool registry.'
+---
+
+Claw Code gives the model access to a set of built-in tools it can invoke during a session. The model decides which tools to call and with what inputs; Claw executes them and returns the results back into the conversation.
+
+## How tools work
+
+When you send a prompt, the runtime forwards the conversation along with tool definitions to the model. The model may respond with one or more tool calls. Claw executes each call, captures the output, appends it to the conversation, and continues the loop until the model produces a final text response.
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Runtime
+    participant Model
+    participant Tool
+
+    User->>Runtime: Send prompt
+    Runtime->>Model: Messages + tool definitions
+    Model->>Runtime: Tool call request
+    Runtime->>Tool: Execute with input
+    Tool->>Runtime: Result
+    Runtime->>Model: Tool result
+    Model->>Runtime: Final response
+    Runtime->>User: Display output
+```
+
+## ToolSpec structure
+
+Every built-in tool is described by a `ToolSpec`:
+
+```rust
+pub struct ToolSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub input_schema: Value,         // JSON Schema object
+    pub required_permission: PermissionMode,
+}
+```
+
+The `input_schema` is a JSON Schema object that defines the parameters the model must provide when calling the tool. The `required_permission` field controls which [permission mode](#permission-modes) must be active for the tool to execute.
+
+## Tool registry
+
+The `GlobalToolRegistry` is the central registry for all tools available in a session.
+
+```rust
+// Use the built-in tools only
+let registry = GlobalToolRegistry::builtin();
+
+// Include plugin tools alongside built-ins
+let registry = GlobalToolRegistry::with_plugin_tools(plugin_tools)?;
+```
+
+Tool specs are provided by `mvp_tool_specs()`, which returns all built-in `ToolSpec` values. Plugin tools are validated against this list to prevent name conflicts.
+
+### ToolSource types
+
+Each entry in the `ToolRegistry` has a `ToolSource` that indicates how it was registered:
+
+| Source | Description |
+|--------|-------------|
+| `Base` | Always available; registered unconditionally. |
+| `Conditional` | Registered based on runtime conditions (e.g., OS, config flags). |
+
+## Permission modes
+
+Each tool declares a `required_permission` that must be satisfied by the active permission mode. The `--permission-mode` flag accepts three values:
+
+| Mode | CLI flag value | Access level |
+|------|---------------|--------------|
+| `ReadOnly` | `read-only` | Read files and make network requests. No writes. |
+| `WorkspaceWrite` | `workspace-write` | Read plus write files within the workspace. |
+| `DangerFullAccess` | `danger-full-access` | Full access including shell execution. **This is the default.** |
+
+Set the active mode with the `--permission-mode` flag:
+
+```bash
+claw --permission-mode workspace-write prompt "refactor src/main.rs"
+```
+
+<Warning>
+`danger-full-access` and `--dangerously-skip-permissions` disable all permission checks. Use only in trusted, isolated environments.
+</Warning>
+
+## Restricting tools with `--allowedTools`
+
+Pass a comma-separated list of tool names to limit which tools the model can call:
+
+```bash
+claw --allowedTools read_file,grep_search,glob_search prompt "find all TODO comments"
+# Or using short aliases:
+claw --allowedTools read,grep,glob prompt "find all TODO comments"
+```
+
+Short aliases are also accepted:
+
+| Alias | Resolves to |
+|-------|------------|
+| `read` | `read_file` |
+| `write` | `write_file` |
+| `edit` | `edit_file` |
+| `glob` | `glob_search` |
+| `grep` | `grep_search` |
+
+When `--allowedTools` is provided, only the listed tools are sent to the model. Tools absent from the list are never called.
+
+## Plugin tools
+
+Register custom tools by passing `PluginTool` values to `GlobalToolRegistry::with_plugin_tools`. Plugin tools must declare a permission level of `read-only`, `workspace-write`, or `danger-full-access`.
+
+```rust
+let registry = GlobalToolRegistry::with_plugin_tools(vec![my_plugin_tool])?;
+```
+
+Plugin tool names must not conflict with any built-in tool name.
+
+## Built-in tools reference
+
+| Tool | Category | Required permission |
+|------|----------|---------------------|
+| `read_file` | File | `read-only` |
+| `glob_search` | File | `read-only` |
+| `grep_search` | File | `read-only` |
+| `write_file` | File | `workspace-write` |
+| `edit_file` | File | `workspace-write` |
+| `bash` | Shell | `danger-full-access` |
+| `REPL` | Shell | `danger-full-access` |
+| `PowerShell` | Shell | `danger-full-access` |
+| `Sleep` | Shell | `read-only` |
+| `WebFetch` | Web | `read-only` |
+| `WebSearch` | Web | `read-only` |
+| `Agent` | Agent | `danger-full-access` |
+| `TodoWrite` | Agent | `workspace-write` |
+| `NotebookEdit` | Agent | `workspace-write` |
+| `Skill` | Agent | `read-only` |
+| `ToolSearch` | Agent | `read-only` |
+| `SendUserMessage` | Agent | `read-only` |
+| `StructuredOutput` | Agent | `read-only` |
+| `Config` | Agent | `workspace-write` |
+| `EnterPlanMode` | Agent | `workspace-write` |
+| `ExitPlanMode` | Agent | `workspace-write` |
+
+## Tool category pages
+
+<CardGroup cols={2}>
+  <Card title="File tools" icon="file" href="/tools/file-tools">
+    Read, write, edit, search, and glob files in the workspace.
+  </Card>
+  <Card title="Shell tools" icon="terminal" href="/tools/shell-tools">
+    Execute bash commands, REPL sessions, and PowerShell scripts.
+  </Card>
+  <Card title="Web tools" icon="globe" href="/tools/web-tools">
+    Fetch URLs and search the web for current information.
+  </Card>
+  <Card title="Agent tools" icon="robot" href="/tools/agent-tools">
+    Orchestrate sub-agents, manage tasks, and control session state.
+  </Card>
+</CardGroup>

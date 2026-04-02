@@ -1,0 +1,150 @@
+---
+title: 'Authentication'
+description: 'Configure API key or OAuth authentication for Claw Code.'
+---
+
+Claw Code supports two authentication methods: a direct API key via environment variable, and an OAuth flow that stores a token set on disk. API key authentication takes priority if both are present.
+
+## Method 1: API key
+
+Set the `ANTHROPIC_API_KEY` environment variable before running `claw`:
+
+```bash
+export ANTHROPIC_API_KEY="sk-ant-..."
+claw
+```
+
+To route requests through a proxy or a custom Anthropic-compatible endpoint, also set `ANTHROPIC_BASE_URL`:
+
+```bash
+export ANTHROPIC_API_KEY="sk-ant-..."
+export ANTHROPIC_BASE_URL="https://your-proxy.example.com"
+claw
+```
+
+<Info>
+`ANTHROPIC_BASE_URL` replaces the default Anthropic API base URL entirely. Make sure the endpoint you point to is fully compatible with the Anthropic Messages API.
+</Info>
+
+## Method 2: OAuth
+
+If no API key is set, Claw Code uses OAuth with PKCE (code challenge method `S256`) to obtain a bearer token.
+
+<Steps>
+  <Step title="Start the login flow">
+    Run the `login` subcommand:
+
+    ```bash
+    claw login
+    ```
+
+    Claw Code opens a browser window pointing to the configured `authorizeUrl`. A local callback server listens on the configured `callbackPort` (default port chosen at runtime) to receive the authorization code.
+  </Step>
+
+  <Step title="Authorise in the browser">
+    Complete the OAuth consent screen. The browser is redirected to `http://localhost:{callbackPort}/callback` with the authorization code.
+  </Step>
+
+  <Step title="Token exchange">
+    Claw Code exchanges the code for an access token and, if provided, a refresh token. The token set is written to disk immediately.
+  </Step>
+
+  <Step title="Verify">
+    Subsequent `claw` invocations load the saved token automatically. Run `claw doctor` to confirm the credential is valid.
+  </Step>
+</Steps>
+
+### Clearing credentials
+
+```bash
+claw logout
+```
+
+`claw logout` removes the `oauth` key from the credentials file. The file itself is not deleted.
+
+## Credential storage
+
+OAuth tokens are stored in a JSON file on disk. The path is resolved as follows:
+
+1. If `CLAW_CONFIG_HOME` is set, credentials are written to `$CLAW_CONFIG_HOME/credentials.json`.
+2. Otherwise, credentials are written to `~/.claw/credentials.json`.
+
+The file contains a JSON object with an `oauth` key:
+
+```json
+{
+  "oauth": {
+    "accessToken":  "...",
+    "refreshToken": "...",
+    "expiresAt":    1700000000,
+    "scopes":       ["read", "write"]
+  }
+}
+```
+
+<Warning>
+The credentials file contains sensitive tokens. Do not commit it to version control. `claw init` does not add `credentials.json` to `.gitignore` because it lives outside the project directory.
+</Warning>
+
+## OAuthConfig fields
+
+The OAuth provider is configured through the `oauth` key in any `.claw.json` file. All fields map directly to the `OAuthConfig` struct:
+
+<ParamField path="clientId" type="string" required>
+  The OAuth client ID registered with the authorization server.
+</ParamField>
+
+<ParamField path="authorizeUrl" type="string" required>
+  The full URL of the authorization endpoint (e.g. `https://auth.example.com/oauth/authorize`).
+</ParamField>
+
+<ParamField path="tokenUrl" type="string" required>
+  The full URL of the token endpoint (e.g. `https://auth.example.com/oauth/token`).
+</ParamField>
+
+<ParamField path="callbackPort" type="number">
+  Port for the local loopback callback server. If omitted, the runtime picks an available port.
+</ParamField>
+
+<ParamField path="manualRedirectUrl" type="string">
+  Override the redirect URI used in the authorization request. Useful when the callback server cannot be started (e.g. in a headless environment).
+</ParamField>
+
+<ParamField path="scopes" type="array of strings">
+  OAuth scopes to request. Passed as a space-separated `scope` parameter.
+</ParamField>
+
+### Example
+
+```json
+{
+  "oauth": {
+    "clientId":          "my-client-id",
+    "authorizeUrl":      "https://auth.example.com/oauth/authorize",
+    "tokenUrl":          "https://auth.example.com/oauth/token",
+    "callbackPort":      7777,
+    "scopes":            ["read", "write"]
+  }
+}
+```
+
+## Token lifecycle
+
+| Event               | Behaviour                                                                 |
+| ------------------- | ------------------------------------------------------------------------- |
+| Token present       | Used as a bearer token on every API request                               |
+| Token expired       | Refresh attempted using the stored `refreshToken` and `grant_type=refresh_token` |
+| Refresh fails       | An error is returned; run `claw login` to re-authenticate                 |
+| `claw logout`       | `accessToken` and `refreshToken` are cleared from `credentials.json`      |
+
+## Error handling
+
+If authentication fails at request time, Claw Code returns an error describing the cause:
+
+- **No credentials found** — Neither `ANTHROPIC_API_KEY` nor a stored OAuth token is present. Run `claw login` or export `ANTHROPIC_API_KEY`.
+- **Token refresh failed** — The refresh token is invalid or expired. Run `claw login` to obtain a new token set.
+- **Invalid API key** — The key was rejected by the Anthropic API. Check that the key is active and correctly copied.
+
+<Tip>
+Run `claw doctor` to get a structured report of the current authentication state, including whether a valid API key or OAuth token is detected.
+</Tip>
